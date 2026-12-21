@@ -1,0 +1,64 @@
+import { Loader2, RefreshCw, TriangleAlert } from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+
+const SLOW_AFTER_MS = 20_000;
+
+/**
+ * Frames a dummy report through its public Power BI link, with a loading indicator and a
+ * message when it does not arrive. Remount it (change its key) to load the report again.
+ */
+export function PublicEmbed({
+  title,
+  url,
+  onRetry,
+}: {
+  title: string;
+  url: string;
+  onRetry: () => void;
+}) {
+  const [loaded, setLoaded] = useState(false);
+  const [slow, setSlow] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  return (
+    <div className="relative flex w-full flex-1">
+      <iframe
+        title={title}
+        src={url}
+        allowFullScreen
+        onLoad={() => setLoaded(true)}
+        className="h-full w-full flex-1 border-0"
+      />
+      {loaded ? null : (
+        <div className="absolute inset-0 flex items-center justify-center bg-background p-6">
+          {slow ? (
+            <div className="max-w-sm text-center" role="alert">
+              <TriangleAlert className="mx-auto size-8 text-destructive" />
+              <p className="mt-3 text-sm font-medium text-foreground">
+                The report could not be loaded
+              </p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Power BI did not respond. Check your internet connection and try again.
+              </p>
+              <Button size="sm" className="mt-4" onClick={onRetry}>
+                <RefreshCw className="size-4" />
+                Try again
+              </Button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+              <Loader2 className="size-5 animate-spin text-primary" />
+              Loading report…
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

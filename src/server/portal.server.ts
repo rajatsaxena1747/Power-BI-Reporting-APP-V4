@@ -1,0 +1,1020 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { createRemoteJWKSet, jwtVerify, type RemoteJWKSet } from "jose";
+import { z } from "zod";
+
+import { findPortalProfileForIdentity, type PortalAuthIdentity } from "@/lib/portal-auth";
+import { isNeonAuthConfiguredOnServer, verifyLocalAuthToken } from "./local-auth.server";
+import {
+  isNeonDbConfigured,
+  neonAddBusinessUnit,
+  neonAddCompany,
+  neonClaimInitialSuperAdmin,
+  neonCountUsers,
+  neonDeactivateUser,
+  neonDeleteReport,
+  neonInsertUser,
+  neonLinkAuthUserId,
+  neonLoadSnapshot,
+  neonRecordReportView,
+  neonSavePreferences,
+  neonUpdateUser,
+  neonUpsertReport,
+} from "./neon-store.server";
+import {
+  ALL_BUSINESS_UNITS,
+  INITIAL_BUSINESS_UNITS,
+  INITIAL_COMPANIES,
+  INITIAL_REPORTS,
+  REPORT_ACTIVITY_RANGES,
+  ROLES,
+  canAccessReport,
+  isSuperAdminRole,
+  backfillMissingReportViewEvents,
+  incrementReportViewCounter,
+  parsePublicEmbedUrl,
+  summarizeReportViewEvents,
+  type AuthUserProfile,
+  type BusinessUnit,
+  type Company,
+  type PortalContextPayload,
+  type PortalUser,
+  type ReportActivityRange,
+  type ReportViewAuditEntry,
+  type ReportViewCounter,
+  type ReportViewEvent,
+  type Report,
+  type ReportViewSummary,
+  type Role,
+  type UserPreferences,
+} from "@/lib/portal-data";
+
+export class PortalAuthError extends Error {
+  statusCode: number;
+  code: string;
+
+  constructor(message: string, statusCode = 401, code = "UNAUTHORIZED") {
+    super(message);
+    this.name = "PortalAuthError";
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+}
+
+interface StoredUser {
+  id: string;
+  authUserId: string | null;
+  name: string;
+  email: string;
+  role: Role;
+  isActive: boolean;
+  companyIds: string[];
+  businessUnitIds: string[];
+  reportIds: string[];
+  createdAt: string;
+}
+
+type StoredUserOnDisk = StoredUser & {
+  passwordHash?: string | null;
+  sessionVersion?: number;
+  resetTokenHash?: string | null;
+  resetTokenExpiresAt?: number | null;
+};
+
+interface StoredData {
+  companies: Company[];
+  businessUnits: BusinessUnit[];
+  reports: Report[];
+  users: StoredUser[];
+  preferences: Record<string, UserPreferences>;
+  reportViewCounts: Record<string, ReportViewCounter>;
+  reportViewEvents: Record<string, ReportViewEvent>;
+  reportViewEventsMigrated: boolean;
+}
+
+const STORE_DIR = path.resolve(process.cwd(), ".portal-data");
+const STORE_PATH = path.resolve(STORE_DIR, "portal-store.json");
+const REPORT_VIEW_EVENT_RETENTION_DAYS = 90;
+
+let cachedStore: StoredData | null = null;
+let neonJwks: RemoteJWKSet | null = null;
+let neonAuthBaseUrl: string | null = null;
+
+function createDefaultStore(): StoredData {
+  return {
+    companies: structuredClone(INITIAL_COMPANIES),
+    businessUnits: structuredClone(INITIAL_BUSINESS_UNITS),
+    reports: structuredClone(INITIAL_REPORTS),
+    users: [],
+    preferences: {},
+    reportViewCounts: {},
+    reportViewEvents: {},
+    reportViewEventsMigrated: true,
+  };
+}
+
+function loadStore(): StoredData {
+  if (cachedStore) return cachedStore;
+
+  if (fs.existsSync(STORE_PATH)) {
+    let parsed: Partial<StoredData>;
+    try {
+      parsed = JSON.parse(fs.readFileSync(STORE_PATH, "utf8")) as Partial<StoredData>;
+    } catch (error) {
+      throw new Error("Portal data store is not valid JSON.", { cause: error });
+    }
+    if (
+      !Array.isArray(parsed.companies) ||
+      !Array.isArray(parsed.businessUnits) ||
+      !Array.isArray(parsed.reports) ||
+      !Array.isArray(parsed.users)
+    ) {
+      throw new Error("Portal data store has an invalid structure.");
+    }
+
+    let removedLegacyCredentials = false;
+    const needsReportViewBackfill = parsed.reportViewEventsMigrated !== true;
+    const users = (parsed.users as StoredUserOnDisk[]).map((storedUser) => {
+      if (
+        "passwordHash" in storedUser ||
+        "sessionVersion" in storedUser ||
+        "resetTokenHash" in storedUser ||
+        "resetTokenExpiresAt" in storedUser
+      ) {
+        removedLegacyCredentials = true;
+      }
+      const {
+        passwordHash: _passwordHash,
+        sessionVersion: _sessionVersion,
+        resetTokenHash: _resetTokenHash,
+        resetTokenExpiresAt: _resetTokenExpiresAt,
+        ...profile
+      } = storedUser;
+      return {
+        ...profile,
+        authUserId: profile.authUserId ?? null,
+      };
+    });
+    cachedStore = {
+      companies: parsed.companies,
+      businessUnits: parsed.businessUnits,
+      reports: parsed.reports,
+      users,
+      preferences:
+        parsed.preferences && typeof parsed.preferences === "object" ? parsed.preferences : {},
+      reportViewCounts:
+        parsed.reportViewCounts &&
+        typeof parsed.reportViewCounts === "object" &&
+        !Array.isArray(parsed.reportViewCounts)
+          ? parsed.reportViewCounts
+          : {},
+      reportViewEvents:
+        parsed.reportViewEvents &&
+        typeof parsed.reportViewEvents === "object" &&
+        !Array.isArray(parsed.reportViewEvents)
+          ? parsed.reportViewEvents
+          : {},
+      reportViewEventsMigrated: true,
+    };
+    if (needsReportViewBackfill) {
+      const eventCutoff = Date.now() - REPORT_VIEW_EVENT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+      cachedStore.reportViewEvents = backfillMissingReportViewEvents(
+        cachedStore.reportViewCounts,
+        cachedStore.reportViewEvents,
+        eventCutoff,
+      );
+    }
+    if (removedLegacyCredentials || needsReportViewBackfill) saveStore(cachedStore);
+    return cachedStore;
+  }
+
+  cachedStore = createDefaultStore();
+  saveStore(cachedStore);
+  return cachedStore;
+}
+
+async function loadStoreAsync(): Promise<StoredData> {
+  if (isNeonDbConfigured()) {
+    return neonLoadSnapshot();
+  }
+  return loadStore();
+}
+
+function saveStore(store: StoredData): void {
+  cachedStore = store;
+  if (process.env["VITEST"] || isNeonDbConfigured()) return;
+  try {
+    if (!fs.existsSync(STORE_DIR)) {
+      fs.mkdirSync(STORE_DIR, { recursive: true, mode: 0o700 });
+    }
+    const tmpPath = path.resolve(STORE_DIR, `portal-store.${process.pid}.tmp`);
+    fs.writeFileSync(tmpPath, JSON.stringify(store, null, 2), { encoding: "utf8", mode: 0o600 });
+    fs.renameSync(tmpPath, STORE_PATH);
+  } catch (error) {
+    throw new Error("Unable to persist portal data.", { cause: error });
+  }
+}
+
+export function resetServerStoreForTests(): void {
+  cachedStore = createDefaultStore();
+}
+
+export function assertSameOriginRequest(headers: {
+  origin?: string | undefined;
+  host?: string | undefined;
+  forwardedHost?: string | undefined;
+}): void {
+  if (!headers.origin) return;
+  let originHost = "";
+  try {
+    originHost = new URL(headers.origin).host.toLowerCase();
+  } catch {
+    throw new PortalAuthError("Invalid request origin.", 403, "INVALID_ORIGIN");
+  }
+
+  const expectedRaw = (headers.forwardedHost || headers.host || "")
+    .split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  if (expectedRaw && originHost !== expectedRaw) {
+    throw new PortalAuthError("Cross-origin request rejected.", 403, "INVALID_ORIGIN");
+  }
+}
+
+function toAuthProfile(user: StoredUser): AuthUserProfile {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    roles: [user.role],
+    isActive: user.isActive,
+    companyIds: [...user.companyIds],
+    businessUnitIds: [...user.businessUnitIds],
+    reportIds: [...user.reportIds],
+  };
+}
+
+function toPortalUser(user: StoredUser): PortalUser {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    isActive: user.isActive,
+    companyIds: [...user.companyIds],
+    businessUnitIds: [...user.businessUnitIds],
+    reportIds: [...user.reportIds],
+  };
+}
+
+function loadScopedCatalog(
+  store: StoredData,
+  user: AuthUserProfile,
+): { companies: Company[]; businessUnits: BusinessUnit[]; reports: Report[] } {
+  if (isSuperAdminRole(user.role)) {
+    return {
+      companies: [...store.companies],
+      businessUnits: [...store.businessUnits],
+      reports: store.reports.filter((r) => canAccessReport(r, user)),
+    };
+  }
+
+  const allowedCompanies = new Set(user.companyIds);
+  const companies = store.companies.filter((c) => allowedCompanies.has(c.id));
+  const businessUnits = store.businessUnits.filter((b) => {
+    if (!allowedCompanies.has(b.companyId)) return false;
+    if (user.businessUnitIds.length === 0) return true;
+    return user.businessUnitIds.includes(b.id);
+  });
+  const reports = store.reports.filter((r) => canAccessReport(r, user));
+
+  return { companies, businessUnits, reports };
+}
+
+function listScopedUsers(store: StoredData, caller: AuthUserProfile): PortalUser[] {
+  if (caller.role === "Super Administrator") {
+    return store.users.map(toPortalUser).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  if (caller.role === "Company Administrator") {
+    return store.users
+      .filter(
+        (u) =>
+          u.role !== "Super Administrator" &&
+          u.companyIds.some((cid) => caller.companyIds.includes(cid)),
+      )
+      .map(toPortalUser)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+  return [];
+}
+
+function buildUserContextPayload(store: StoredData, storedUser: StoredUser): PortalContextPayload {
+  if (!storedUser.isActive) {
+    return {
+      status: "denied",
+      code: "ACCOUNT_INACTIVE",
+      message: "Your account is inactive. Contact an administrator to restore portal access.",
+    };
+  }
+  if (!ROLES.includes(storedUser.role)) {
+    return {
+      status: "denied",
+      code: "NO_ROLE",
+      message: "No valid portal role is assigned to your account. Contact an administrator.",
+    };
+  }
+
+  const user = toAuthProfile(storedUser);
+  const catalog = loadScopedCatalog(store, user);
+  const users = listScopedUsers(store, user);
+  const savedPrefs = store.preferences[user.id] ?? {
+    favouriteIds: [],
+    recentIds: [],
+    selectedCompanyId: "",
+    selectedBusinessUnitId: ALL_BUSINESS_UNITS,
+  };
+
+  return {
+    status: "authenticated",
+    user,
+    companies: catalog.companies,
+    businessUnits: catalog.businessUnits,
+    reports: catalog.reports,
+    users,
+    preferences: savedPrefs,
+  };
+}
+
+async function verifyNeonIdentity(authHeader: string | undefined): Promise<PortalAuthIdentity> {
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    throw new PortalAuthError("Authentication required.", 401, "MISSING_TOKEN");
+  }
+  const token = authHeader.slice("Bearer ".length).trim();
+  if (!token) {
+    throw new PortalAuthError("Authentication required.", 401, "MISSING_TOKEN");
+  }
+
+  if (!isNeonAuthConfiguredOnServer()) {
+    try {
+      return verifyLocalAuthToken(token);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Your session is invalid or has expired.";
+      throw new PortalAuthError(msg, 401, "INVALID_TOKEN");
+    }
+  }
+
+  const baseUrl = (process.env["NEON_AUTH_BASE_URL"] ?? "").trim().replace(/\/+$/, "");
+  if (!baseUrl) {
+    throw new PortalAuthError("Neon Auth is not configured on the server.", 500, "AUTH_CONFIG");
+  }
+
+  let origin: string;
+  try {
+    origin = new URL(baseUrl).origin;
+  } catch {
+    throw new PortalAuthError("Neon Auth URL is invalid.", 500, "AUTH_CONFIG");
+  }
+
+  if (!neonJwks || neonAuthBaseUrl !== baseUrl) {
+    neonJwks = createRemoteJWKSet(new URL(`${baseUrl}/.well-known/jwks.json`));
+    neonAuthBaseUrl = baseUrl;
+  }
+
+  let payload;
+  try {
+    ({ payload } = await jwtVerify(token, neonJwks, {
+      algorithms: ["EdDSA"],
+      issuer: origin,
+      audience: origin,
+    }));
+  } catch {
+    throw new PortalAuthError(
+      "Your Neon Auth session is invalid or has expired.",
+      401,
+      "INVALID_TOKEN",
+    );
+  }
+
+  if (
+    typeof payload.sub !== "string" ||
+    typeof payload["email"] !== "string" ||
+    payload["emailVerified"] !== true
+  ) {
+    throw new PortalAuthError(
+      "Verify your email address before accessing the portal.",
+      403,
+      "EMAIL_NOT_VERIFIED",
+    );
+  }
+
+  return { id: payload.sub, email: payload["email"], emailVerified: true };
+}
+
+async function authenticateBearerHeader(authHeader: string | undefined): Promise<{
+  store: StoredData;
+  storedUser: StoredUser;
+  authUser: AuthUserProfile;
+}> {
+  const identity = await verifyNeonIdentity(authHeader);
+  const store = await loadStoreAsync();
+  const storedUser = findPortalProfileForIdentity(identity, store.users);
+  if (!storedUser) {
+    throw new PortalAuthError(
+      "No active portal invitation matches this verified email address.",
+      403,
+      "NO_PROFILE",
+    );
+  }
+  if (!storedUser.authUserId) {
+    storedUser.authUserId = identity.id;
+    if (isNeonDbConfigured()) {
+      await neonLinkAuthUserId(storedUser.id, identity.id);
+    } else {
+      saveStore(store);
+    }
+  }
+  if (!storedUser.isActive) {
+    throw new PortalAuthError(
+      "Your account is inactive. Contact an administrator to restore portal access.",
+      403,
+      "ACCOUNT_INACTIVE",
+    );
+  }
+  return { store, storedUser, authUser: toAuthProfile(storedUser) };
+}
+
+function assertAdmin(authUser: AuthUserProfile): void {
+  if (authUser.role !== "Super Administrator" && authUser.role !== "Company Administrator") {
+    throw new PortalAuthError("Administrators only.", 403, "FORBIDDEN");
+  }
+}
+
+function getPublicNeonAuthUrl(): string {
+  return (process.env["VITE_NEON_AUTH_URL"] || process.env["NEON_AUTH_BASE_URL"] || "")
+    .trim()
+    .replace(/\/+$/, "");
+}
+
+export async function getBootstrapStatus(): Promise<{
+  needsInitialSetup: boolean;
+  neonAuthUrl: string;
+}> {
+  const neonAuthUrl = getPublicNeonAuthUrl();
+  if (isNeonDbConfigured()) {
+    const count = await neonCountUsers();
+    return { needsInitialSetup: count === 0, neonAuthUrl };
+  }
+  const store = loadStore();
+  return { needsInitialSetup: store.users.length === 0, neonAuthUrl };
+}
+
+const initialSetupSchema = z.object({
+  name: z.string().trim().min(1, "Name is required.").max(100),
+});
+
+export async function claimInitialSuperAdmin(
+  authHeader: string | undefined,
+  rawInput: unknown,
+): Promise<PortalContextPayload> {
+  const identity = await verifyNeonIdentity(authHeader);
+  const store = await loadStoreAsync();
+  if (store.users.length > 0) {
+    throw new PortalAuthError(
+      "Initial portal administrator has already been configured. Please sign in.",
+      409,
+      "ALREADY_INITIALIZED",
+    );
+  }
+
+  const input = initialSetupSchema.parse(rawInput);
+  const user: StoredUser = {
+    id: `u_${crypto.randomUUID()}`,
+    authUserId: identity.id,
+    name: input.name,
+    email: identity.email.trim().toLowerCase(),
+    role: "Super Administrator",
+    isActive: true,
+    companyIds: store.companies.map((c) => c.id),
+    businessUnitIds: store.businessUnits.map((b) => b.id),
+    reportIds: [],
+    createdAt: new Date().toISOString(),
+  };
+
+  if (isNeonDbConfigured()) {
+    const claimed = await neonClaimInitialSuperAdmin(user);
+    if (!claimed) {
+      throw new PortalAuthError(
+        "Initial portal administrator has already been configured. Please sign in.",
+        409,
+        "ALREADY_INITIALIZED",
+      );
+    }
+    store.users.push(user);
+  } else {
+    store.users.push(user);
+    saveStore(store);
+  }
+  return buildUserContextPayload(store, user);
+}
+
+export async function getMyPortalContext(
+  authHeader: string | undefined,
+): Promise<PortalContextPayload> {
+  const { store, storedUser } = await authenticateBearerHeader(authHeader);
+  return buildUserContextPayload(store, storedUser);
+}
+
+export async function verifyReportAccess(
+  authHeader: string | undefined,
+  reportId: string,
+): Promise<{ authorized: boolean; report?: Report }> {
+  const { store, authUser } = await authenticateBearerHeader(authHeader);
+  const report = store.reports.find((r) => r.id === reportId);
+  if (!report || !canAccessReport(report, authUser)) {
+    return { authorized: false };
+  }
+  return { authorized: true, report };
+}
+
+export async function recordReportView(
+  authHeader: string | undefined,
+  input: { reportId: string; viewId: string },
+): Promise<boolean> {
+  const { store, authUser } = await authenticateBearerHeader(authHeader);
+  const report = store.reports.find((item) => item.id === input.reportId);
+  if (!report || !canAccessReport(report, authUser)) {
+    throw new PortalAuthError("Report is not available to this user.", 403, "FORBIDDEN");
+  }
+
+  const key = JSON.stringify([authUser.id, report.id]);
+  const eventKey = JSON.stringify([authUser.id, report.id, input.viewId]);
+  const viewedAt = new Date().toISOString();
+  const eventCutoff = Date.now() - REPORT_VIEW_EVENT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
+  if (isNeonDbConfigured()) {
+    return neonRecordReportView({
+      userId: authUser.id,
+      reportId: report.id,
+      viewId: input.viewId,
+      viewedAt,
+      retentionCutoffIso: new Date(eventCutoff).toISOString(),
+    });
+  }
+
+  if (store.reportViewEvents[eventKey]) return false;
+  const current = store.reportViewCounts[key];
+  if (current?.lastViewId === input.viewId) return false;
+
+  store.reportViewEvents[eventKey] = {
+    userId: authUser.id,
+    reportId: report.id,
+    viewedAt,
+  };
+  store.reportViewCounts[key] = incrementReportViewCounter(current, {
+    userId: authUser.id,
+    reportId: report.id,
+    viewId: input.viewId,
+    viewedAt,
+  });
+  for (const [storedEventKey, event] of Object.entries(store.reportViewEvents)) {
+    const eventTime = Date.parse(event.viewedAt);
+    if (!Number.isFinite(eventTime) || eventTime < eventCutoff) {
+      delete store.reportViewEvents[storedEventKey];
+    }
+  }
+  saveStore(store);
+  return true;
+}
+
+export async function getReportViewAudit(
+  authHeader: string | undefined,
+  range: ReportActivityRange,
+): Promise<ReportViewAuditEntry[]> {
+  const { store, authUser } = await authenticateBearerHeader(authHeader);
+  assertAdmin(authUser);
+
+  const visibleUsers = new Set(listScopedUsers(store, authUser).map((user) => user.id));
+  const visibleReports = new Map(
+    store.reports
+      .filter(
+        (report) =>
+          authUser.role === "Super Administrator" || authUser.companyIds.includes(report.companyId),
+      )
+      .map((report) => [report.id, report]),
+  );
+  const usersById = new Map(store.users.map((user) => [user.id, user]));
+  const counters: (ReportViewCounter | ReportViewSummary)[] =
+    range === "all"
+      ? Object.values(store.reportViewCounts)
+      : summarizeReportViewEvents(Object.values(store.reportViewEvents), range);
+
+  return counters
+    .flatMap((counter): ReportViewAuditEntry[] => {
+      const user = usersById.get(counter.userId);
+      const report = visibleReports.get(counter.reportId);
+      if (!user || !report || !visibleUsers.has(user.id)) return [];
+      return [
+        {
+          userId: user.id,
+          userName: user.name,
+          userEmail: user.email,
+          reportId: report.id,
+          reportName: report.name,
+          viewCount: counter.viewCount,
+          lastViewedAt: counter.lastViewedAt,
+        },
+      ];
+    })
+    .sort((a, b) => b.lastViewedAt.localeCompare(a.lastViewedAt));
+}
+
+const createUserSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  email: z.string().trim().email().max(255),
+  role: z.enum(ROLES),
+  companyIds: z.array(z.string().trim().min(1)).default([]),
+  businessUnitIds: z.array(z.string().trim().min(1)).default([]),
+  reportIds: z.array(z.string().trim().min(1)).default([]),
+});
+
+export async function adminCreateUser(
+  authHeader: string | undefined,
+  rawInput: unknown,
+): Promise<{ user: PortalUser; invited: boolean; accountPath: string }> {
+  const { store, authUser: caller } = await authenticateBearerHeader(authHeader);
+  assertAdmin(caller);
+
+  const input = createUserSchema.parse(rawInput);
+  const email = input.email.toLowerCase();
+
+  if (caller.role === "Company Administrator") {
+    if (input.role === "Super Administrator") {
+      throw new PortalAuthError(
+        "Company Administrators cannot create or assign Super Administrator accounts.",
+        403,
+        "FORBIDDEN",
+      );
+    }
+    if (
+      input.companyIds.length === 0 ||
+      input.companyIds.some((cid) => !caller.companyIds.includes(cid))
+    ) {
+      throw new PortalAuthError(
+        "You can only create users within your assigned companies.",
+        403,
+        "FORBIDDEN",
+      );
+    }
+  }
+
+  if (store.users.some((u) => u.email.toLowerCase() === email)) {
+    throw new PortalAuthError("A user with this email already exists.", 409, "DUPLICATE_EMAIL");
+  }
+
+  const created: StoredUser = {
+    id: `u_${crypto.randomUUID()}`,
+    authUserId: null,
+    name: input.name,
+    email,
+    role: input.role,
+    isActive: true,
+    companyIds: [...input.companyIds],
+    businessUnitIds: [...input.businessUnitIds],
+    reportIds: [...input.reportIds],
+    createdAt: new Date().toISOString(),
+  };
+
+  store.users.push(created);
+  if (isNeonDbConfigured()) {
+    await neonInsertUser(created);
+  } else {
+    saveStore(store);
+  }
+
+  return {
+    user: toPortalUser(created),
+    invited: true,
+    accountPath: `/login?activate=${encodeURIComponent(created.email)}`,
+  };
+}
+
+export async function adminGenerateAccountLink(
+  authHeader: string | undefined,
+  targetUserId: string,
+): Promise<{ accountPath: string }> {
+  const { store, authUser: caller } = await authenticateBearerHeader(authHeader);
+  assertAdmin(caller);
+
+  const target = store.users.find((u) => u.id === targetUserId);
+  if (!target) {
+    throw new PortalAuthError("User not found.", 404, "USER_NOT_FOUND");
+  }
+  if (!target.isActive) {
+    throw new PortalAuthError(
+      "Cannot issue an account link for an inactive user.",
+      400,
+      "ACCOUNT_INACTIVE",
+    );
+  }
+  if (caller.role === "Company Administrator") {
+    if (target.role === "Super Administrator") {
+      throw new PortalAuthError(
+        "Company Administrators cannot manage Super Administrator accounts.",
+        403,
+        "FORBIDDEN",
+      );
+    }
+    if (!target.companyIds.some((cid) => caller.companyIds.includes(cid))) {
+      throw new PortalAuthError(
+        "You can only manage users within your assigned companies.",
+        403,
+        "FORBIDDEN",
+      );
+    }
+  }
+
+  return {
+    accountPath: target.authUserId
+      ? `/forgot-password?email=${encodeURIComponent(target.email)}`
+      : `/login?activate=${encodeURIComponent(target.email)}`,
+  };
+}
+
+const updateUserSchema = z.object({
+  id: z.string().trim().min(1),
+  name: z.string().trim().min(1).max(100),
+  role: z.enum(ROLES),
+  isActive: z.boolean(),
+  companyIds: z.array(z.string().trim().min(1)).default([]),
+  businessUnitIds: z.array(z.string().trim().min(1)).default([]),
+  reportIds: z.array(z.string().trim().min(1)).default([]),
+});
+
+export async function adminUpdateUser(
+  authHeader: string | undefined,
+  rawInput: unknown,
+): Promise<PortalUser> {
+  const { store, authUser: caller } = await authenticateBearerHeader(authHeader);
+  assertAdmin(caller);
+
+  const input = updateUserSchema.parse(rawInput);
+  const target = store.users.find((u) => u.id === input.id);
+  if (!target) {
+    throw new PortalAuthError("User not found.", 404, "USER_NOT_FOUND");
+  }
+
+  if (caller.role === "Company Administrator") {
+    if (target.role === "Super Administrator" || input.role === "Super Administrator") {
+      throw new PortalAuthError(
+        "Company Administrators cannot modify or promote Super Administrator accounts.",
+        403,
+        "FORBIDDEN",
+      );
+    }
+    const targetInCallerCompany = target.companyIds.some((cid) => caller.companyIds.includes(cid));
+    const updatedInCallerCompany =
+      input.companyIds.length > 0 &&
+      input.companyIds.every((cid) => caller.companyIds.includes(cid));
+    if (!targetInCallerCompany || !updatedInCallerCompany) {
+      throw new PortalAuthError(
+        "You can only manage users within your assigned companies.",
+        403,
+        "FORBIDDEN",
+      );
+    }
+  }
+
+  if (target.id === caller.id && !input.isActive) {
+    throw new PortalAuthError("You cannot deactivate your own account.", 400, "SELF_DEACTIVATE");
+  }
+
+  target.name = input.name;
+  target.role = input.role;
+  target.isActive = input.isActive;
+  target.companyIds = [...input.companyIds];
+  target.businessUnitIds = [...input.businessUnitIds];
+  target.reportIds = [...input.reportIds];
+  if (isNeonDbConfigured()) {
+    await neonUpdateUser(target);
+  } else {
+    saveStore(store);
+  }
+  return toPortalUser(target);
+}
+
+export async function adminDeleteUser(
+  authHeader: string | undefined,
+  targetUserId: string,
+): Promise<void> {
+  const { store, authUser: caller } = await authenticateBearerHeader(authHeader);
+  assertAdmin(caller);
+
+  if (targetUserId === caller.id) {
+    throw new PortalAuthError("You cannot remove your own account.", 400, "SELF_REMOVE");
+  }
+
+  const target = store.users.find((u) => u.id === targetUserId);
+  if (!target) {
+    throw new PortalAuthError("User not found.", 404, "USER_NOT_FOUND");
+  }
+
+  if (caller.role === "Company Administrator") {
+    if (target.role === "Super Administrator") {
+      throw new PortalAuthError(
+        "Company Administrators cannot remove Super Administrator accounts.",
+        403,
+        "FORBIDDEN",
+      );
+    }
+    if (!target.companyIds.some((cid) => caller.companyIds.includes(cid))) {
+      throw new PortalAuthError(
+        "You can only manage users within your assigned companies.",
+        403,
+        "FORBIDDEN",
+      );
+    }
+  }
+
+  target.isActive = false;
+  if (isNeonDbConfigured()) {
+    await neonDeactivateUser(target.id);
+  } else {
+    saveStore(store);
+  }
+}
+
+const reportInputSchema = z.object({
+  id: z.string().trim().min(1),
+  name: z.string().trim().min(1).max(100),
+  description: z.string().trim().max(300),
+  categoryId: z.string().trim().min(1),
+  companyId: z.string().trim().min(1),
+  businessUnitIds: z.array(z.string().trim().min(1)),
+  workspaceId: z.string().trim().max(64),
+  powerBiReportId: z.string().trim().max(64),
+  publicEmbedUrl: z.string().trim().max(2000),
+  active: z.boolean(),
+  visibleRoles: z.array(z.enum(ROLES)),
+  addedAt: z.string().trim().min(1),
+});
+
+export async function adminSaveReport(
+  authHeader: string | undefined,
+  rawReport: unknown,
+): Promise<Report> {
+  const { store, authUser: caller } = await authenticateBearerHeader(authHeader);
+  assertAdmin(caller);
+
+  const parsed = reportInputSchema.parse(rawReport);
+  if (caller.role === "Company Administrator" && !caller.companyIds.includes(parsed.companyId)) {
+    throw new PortalAuthError(
+      "You can only manage reports within your assigned companies.",
+      403,
+      "FORBIDDEN",
+    );
+  }
+
+  const sanitizedPublicUrl = parsed.publicEmbedUrl
+    ? parsePublicEmbedUrl(parsed.publicEmbedUrl)
+    : "";
+  if (parsed.publicEmbedUrl && !sanitizedPublicUrl) {
+    throw new PortalAuthError("Invalid Power BI public embed URL.", 400, "INVALID_EMBED_URL");
+  }
+
+  const nextReport: Report = {
+    ...parsed,
+    publicEmbedUrl: sanitizedPublicUrl,
+  };
+
+  const exists = store.reports.some((r) => r.id === nextReport.id);
+  store.reports = exists
+    ? store.reports.map((r) => (r.id === nextReport.id ? nextReport : r))
+    : [...store.reports, nextReport];
+
+  if (isNeonDbConfigured()) {
+    await neonUpsertReport(nextReport);
+  } else {
+    saveStore(store);
+  }
+  return nextReport;
+}
+
+export async function adminDeleteReport(
+  authHeader: string | undefined,
+  reportId: string,
+): Promise<void> {
+  const { store, authUser: caller } = await authenticateBearerHeader(authHeader);
+  assertAdmin(caller);
+
+  const existing = store.reports.find((r) => r.id === reportId);
+  if (
+    existing &&
+    caller.role === "Company Administrator" &&
+    !caller.companyIds.includes(existing.companyId)
+  ) {
+    throw new PortalAuthError(
+      "You can only delete reports within your assigned companies.",
+      403,
+      "FORBIDDEN",
+    );
+  }
+
+  store.reports = store.reports.filter((r) => r.id !== reportId);
+  for (const user of store.users) {
+    user.reportIds = user.reportIds.filter((id) => id !== reportId);
+  }
+  for (const prefs of Object.values(store.preferences)) {
+    prefs.favouriteIds = prefs.favouriteIds.filter((id) => id !== reportId);
+    prefs.recentIds = prefs.recentIds.filter((id) => id !== reportId);
+  }
+  if (isNeonDbConfigured()) {
+    await neonDeleteReport(reportId);
+  } else {
+    saveStore(store);
+  }
+}
+
+export async function adminAddCompany(
+  authHeader: string | undefined,
+  rawCompany: unknown,
+): Promise<Company> {
+  const { store, authUser: caller } = await authenticateBearerHeader(authHeader);
+  assertAdmin(caller);
+  if (caller.role !== "Super Administrator") {
+    throw new PortalAuthError(
+      "Only Super Administrators can create new companies.",
+      403,
+      "FORBIDDEN",
+    );
+  }
+  const company = z
+    .object({ id: z.string().trim().min(1), name: z.string().trim().min(1).max(120) })
+    .parse(rawCompany);
+
+  if (!store.companies.some((c) => c.id === company.id)) {
+    store.companies.push(company);
+    if (isNeonDbConfigured()) {
+      await neonAddCompany(company);
+    } else {
+      saveStore(store);
+    }
+  }
+  return company;
+}
+
+export async function adminAddBusinessUnit(
+  authHeader: string | undefined,
+  rawUnit: unknown,
+): Promise<BusinessUnit> {
+  const { store, authUser: caller } = await authenticateBearerHeader(authHeader);
+  assertAdmin(caller);
+  const unit = z
+    .object({
+      id: z.string().trim().min(1),
+      companyId: z.string().trim().min(1),
+      name: z.string().trim().min(1).max(60),
+    })
+    .parse(rawUnit);
+
+  if (caller.role === "Company Administrator" && !caller.companyIds.includes(unit.companyId)) {
+    throw new PortalAuthError(
+      "You can only add business units to your assigned companies.",
+      403,
+      "FORBIDDEN",
+    );
+  }
+
+  if (!store.businessUnits.some((b) => b.id === unit.id)) {
+    store.businessUnits.push(unit);
+    if (isNeonDbConfigured()) {
+      await neonAddBusinessUnit(unit);
+    } else {
+      saveStore(store);
+    }
+  }
+  return unit;
+}
+
+const prefsSchema = z.object({
+  favouriteIds: z.array(z.string().trim().min(1)).max(200),
+  recentIds: z.array(z.string().trim().min(1)).max(24),
+  selectedCompanyId: z.string().trim().max(120),
+  selectedBusinessUnitId: z.string().trim().max(120),
+});
+
+export async function saveOwnPreferences(
+  authHeader: string | undefined,
+  rawPrefs: unknown,
+): Promise<UserPreferences> {
+  const { store, authUser } = await authenticateBearerHeader(authHeader);
+  const prefs = prefsSchema.parse(rawPrefs);
+  store.preferences[authUser.id] = prefs;
+  if (isNeonDbConfigured()) {
+    await neonSavePreferences(authUser.id, prefs);
+  } else {
+    saveStore(store);
+  }
+  return prefs;
+}
