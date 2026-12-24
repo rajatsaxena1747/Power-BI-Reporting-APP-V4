@@ -1,11 +1,19 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Building2, ChevronDown, LogOut, Network, Settings } from "lucide-react";
+import {
+  BarChart3,
+  Building2,
+  ChevronDown,
+  LogOut,
+  Network,
+  Settings,
+  SlidersHorizontal,
+} from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { usePortal } from "@/components/portal-provider";
 import { ReportSearch } from "@/components/report-search";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -15,6 +23,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -22,12 +31,22 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { ALL_BUSINESS_UNITS } from "@/lib/portal-data";
 
 export function AppHeader() {
   const p = usePortal();
   const navigate = useNavigate();
+  const [scopeOpen, setScopeOpen] = useState(false);
+
   const units = p.businessUnits.filter((b) => b.companyId === p.selectedCompanyId);
   const initials =
     p.currentUserName
@@ -40,6 +59,9 @@ export function AppHeader() {
   const allowAllUnits =
     p.isSuperAdmin || (p.currentUser?.businessUnitIds.length ?? 0) === 0 || units.length > 1;
 
+  const activeCompanyLabel = p.companyName(p.selectedCompanyId) || "Select company";
+  const activeUnitLabel = p.businessUnitName(p.selectedBusinessUnitId) || "All business units";
+
   const handleSignOut = async () => {
     try {
       await p.signOut();
@@ -50,9 +72,114 @@ export function AppHeader() {
   };
 
   return (
-    <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b bg-background px-3 md:px-5">
-      <SidebarTrigger aria-label="Toggle sidebar" />
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+    <header className="sticky top-0 z-30 flex min-h-13 items-center gap-1.5 border-b bg-background/95 px-2 pt-[env(safe-area-inset-top)] backdrop-blur-md md:h-14 md:gap-2 md:px-5">
+      <SidebarTrigger aria-label="Toggle sidebar" className="size-10 shrink-0 md:size-8" />
+
+      {/* Mobile: clean brand mark + tappable workspace scope trigger that opens a bottom sheet */}
+      <div className="flex min-w-0 flex-1 items-center gap-2 md:hidden">
+        <Link
+          to="/"
+          className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground"
+          aria-label="Reporting Portal Home"
+        >
+          <BarChart3 className="size-4" />
+        </Link>
+
+        <Sheet open={scopeOpen} onOpenChange={setScopeOpen}>
+          <SheetTrigger asChild>
+            <button
+              type="button"
+              aria-label="Switch company and business unit"
+              className="flex min-h-[40px] min-w-0 flex-1 flex-col items-start justify-center rounded-lg px-1.5 py-0.5 text-left transition-colors hover:bg-muted active:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="flex w-full items-center gap-1">
+                <span className="truncate text-[13px] font-semibold leading-tight text-foreground">
+                  {activeCompanyLabel}
+                </span>
+                <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+              </span>
+              <span className="w-full truncate text-[11px] leading-tight text-muted-foreground">
+                {activeUnitLabel}
+              </span>
+            </button>
+          </SheetTrigger>
+          <SheetContent
+            side="bottom"
+            className="rounded-t-2xl px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3"
+          >
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-3 h-1 w-10 rounded-full bg-muted-foreground/25"
+            />
+            <SheetHeader className="text-left">
+              <SheetTitle className="flex items-center gap-2 text-base">
+                <SlidersHorizontal className="size-4 text-primary" />
+                Workspace context
+              </SheetTitle>
+              <SheetDescription>
+                Choose the company and business unit whose reports you want to browse.
+              </SheetDescription>
+            </SheetHeader>
+            <div className="mt-5 space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="mobile-scope-company" className="flex items-center gap-1.5">
+                  <Building2 className="size-3.5 text-primary" />
+                  Company
+                </Label>
+                <Select
+                  value={p.selectedCompanyId}
+                  onValueChange={p.selectCompany}
+                  disabled={p.companies.length === 0}
+                >
+                  <SelectTrigger id="mobile-scope-company" className="h-11 w-full text-sm">
+                    <SelectValue placeholder="No company assigned" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {p.companies.map((c) => (
+                      <SelectItem key={c.id} value={c.id} className="min-h-[42px]">
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="mobile-scope-bu" className="flex items-center gap-1.5">
+                  <Network className="size-3.5 text-primary" />
+                  Business unit
+                </Label>
+                <Select
+                  value={p.selectedBusinessUnitId}
+                  onValueChange={p.selectBusinessUnit}
+                  disabled={units.length === 0 && !allowAllUnits}
+                >
+                  <SelectTrigger id="mobile-scope-bu" className="h-11 w-full text-sm">
+                    <SelectValue placeholder="Business unit" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {allowAllUnits ? (
+                      <SelectItem value={ALL_BUSINESS_UNITS} className="min-h-[42px]">
+                        All business units
+                      </SelectItem>
+                    ) : null}
+                    {units.map((b) => (
+                      <SelectItem key={b.id} value={b.id} className="min-h-[42px]">
+                        {b.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button className="h-11 w-full" onClick={() => setScopeOpen(false)}>
+                Done
+              </Button>
+            </div>
+          </SheetContent>
+        </Sheet>
+      </div>
+
+      {/* Desktop: inline Company & Business Unit selectors */}
+      <div className="hidden min-w-0 flex-1 items-center gap-2 md:flex">
         <Select
           value={p.selectedCompanyId}
           onValueChange={p.selectCompany}
@@ -98,10 +225,16 @@ export function AppHeader() {
           </SelectContent>
         </Select>
       </div>
+
       <ReportSearch />
+
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" className="h-10 gap-2 px-2" aria-label="Account menu">
+          <Button
+            variant="ghost"
+            className="size-10 shrink-0 rounded-full p-0 md:h-10 md:w-auto md:gap-2 md:rounded-md md:px-2"
+            aria-label="Account menu"
+          >
             <Avatar className="size-8">
               <AvatarFallback className="bg-primary text-xs font-semibold text-primary-foreground">
                 {initials}
@@ -119,19 +252,17 @@ export function AppHeader() {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-72">
-          <DropdownMenuLabel className="space-y-1">
+          <DropdownMenuLabel className="space-y-0.5">
             <p className="truncate text-sm font-semibold text-foreground">{p.currentUserName}</p>
             <p className="truncate text-xs font-normal text-muted-foreground">
               {p.currentUserEmail}
             </p>
             {p.currentRole ? (
-              <Badge variant="secondary" className="mt-1 font-normal">
-                {p.currentRole}
-              </Badge>
+              <p className="pt-0.5 text-xs font-medium text-primary">{p.currentRole}</p>
             ) : null}
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem asChild>
+          <DropdownMenuItem asChild className="min-h-[40px] md:min-h-[32px]">
             <Link to="/settings">
               <Settings className="size-4" />
               Settings
@@ -140,7 +271,7 @@ export function AppHeader() {
           <DropdownMenuSeparator />
           <DropdownMenuItem
             onSelect={() => void handleSignOut()}
-            className="text-destructive focus:text-destructive"
+            className="min-h-[40px] text-destructive focus:text-destructive md:min-h-[32px]"
           >
             <LogOut className="size-4" />
             Sign out

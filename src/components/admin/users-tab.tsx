@@ -34,6 +34,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ROLES, type PortalUser, type Role } from "@/lib/portal-data";
+import { cn } from "@/lib/utils";
 
 export function UsersTab() {
   const p = usePortal();
@@ -71,15 +72,40 @@ export function UsersTab() {
     }
   };
 
+  const handleGenerateLink = async (u: PortalUser) => {
+    setBusyId(u.id);
+    try {
+      const res = await p.generateAccountLink(u.id);
+      handleLinkIssued(u.email, res.accountPath);
+      toast.success(`Account link generated for ${u.name}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not generate link");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeactivate = async (u: PortalUser) => {
+    setBusyId(u.id);
+    try {
+      await p.deleteUser(u.id);
+      toast.success(`${u.name} deactivated`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not deactivate user");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="mb-3 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
         <p className="text-sm text-muted-foreground">
           {p.isSuperAdmin
             ? "Create invited portal users, issue account links, and manage roles across all companies."
             : "Create and manage users within your assigned companies."}
         </p>
-        <Button onClick={startNew}>
+        <Button onClick={startNew} className="h-11 w-full sm:h-9 sm:w-auto">
           <Plus className="size-4" />
           Add user
         </Button>
@@ -90,21 +116,27 @@ export function UsersTab() {
           <KeyRound className="size-4 text-primary" />
           <div className="flex flex-1 flex-wrap items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
-              <AlertTitle>Account link for {issuedLink.email}</AlertTitle>
+              <AlertTitle className="break-all">Account link for {issuedLink.email}</AlertTitle>
               <AlertDescription className="mt-1 space-y-2">
                 <p className="text-xs text-muted-foreground">
                   Share this link with the invited user. They must verify their work email to
                   activate their Neon Auth account.
                 </p>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                   <Input
                     readOnly
                     value={issuedLink.url}
                     aria-label="Account link"
-                    className="h-8 flex-1 bg-background font-mono text-xs"
+                    className="h-10 flex-1 bg-background font-mono text-xs sm:h-8"
                     onFocus={(e) => e.target.select()}
                   />
-                  <Button type="button" size="sm" variant="outline" onClick={copyIssuedLink}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-10 sm:h-8"
+                    onClick={copyIssuedLink}
+                  >
                     {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
                     {copied ? "Copied" : "Copy link"}
                   </Button>
@@ -115,7 +147,7 @@ export function UsersTab() {
               type="button"
               variant="ghost"
               size="icon"
-              className="size-7"
+              className="size-9 sm:size-7"
               aria-label="Dismiss setup link"
               onClick={() => setIssuedLink(null)}
             >
@@ -125,7 +157,91 @@ export function UsersTab() {
         </Alert>
       ) : null}
 
-      <div className="overflow-x-auto rounded-lg border">
+      {/* Mobile card list */}
+      <div className="space-y-3 md:hidden">
+        {p.users.length === 0 ? (
+          <div className="rounded-xl border border-dashed bg-muted/40 px-5 py-8 text-center text-sm text-muted-foreground">
+            No users found in your scope.
+          </div>
+        ) : (
+          p.users.map((u) => {
+            const isSelf = u.id === p.currentUser?.id;
+            const lockedSuper = !p.isSuperAdmin && u.role === "Super Administrator";
+            const companies = u.companyIds.map((id) => p.companyName(id)).join(", ") || "—";
+            const units = u.businessUnitIds.map((id) => p.businessUnitName(id)).join(", ") || "—";
+            return (
+              <article
+                key={u.id}
+                className="rounded-xl border bg-card p-3.5 shadow-(--shadow-card)"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[15px] font-semibold text-foreground">{u.name}</p>
+                    <p className="truncate text-xs text-muted-foreground">{u.email}</p>
+                  </div>
+                  <span
+                    className={cn(
+                      "shrink-0 text-xs font-medium",
+                      u.isActive ? "text-primary" : "text-muted-foreground",
+                    )}
+                  >
+                    {u.isActive ? "Active" : "Inactive"}
+                  </span>
+                </div>
+                <div className="mt-2 space-y-0.5 text-xs text-muted-foreground">
+                  <p className="font-medium text-foreground/85">{u.role}</p>
+                  <p className="truncate">Companies: {companies}</p>
+                  <p className="truncate">
+                    Units: {units} ·{" "}
+                    {u.reportIds.length ? `${u.reportIds.length} assigned` : "By role"}
+                  </p>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t pt-2.5">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-9 flex-1"
+                    disabled={lockedSuper || !u.isActive || busyId === u.id}
+                    aria-label={`Generate account link for ${u.name}`}
+                    onClick={() => void handleGenerateLink(u)}
+                  >
+                    <KeyRound className="size-3.5" />
+                    Link
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-9 flex-1"
+                    disabled={lockedSuper || busyId === u.id}
+                    aria-label={`Edit ${u.name}`}
+                    onClick={() => setEditing(u)}
+                  >
+                    <Pencil className="size-3.5" />
+                    Edit
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-9 shrink-0"
+                    disabled={isSelf || lockedSuper || busyId === u.id}
+                    aria-label={`Deactivate ${u.name}`}
+                    onClick={() => void handleDeactivate(u)}
+                  >
+                    {busyId === u.id ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Trash2 className="size-4 text-destructive" />
+                    )}
+                  </Button>
+                </div>
+              </article>
+            );
+          })
+        )}
+      </div>
+
+      {/* Desktop table */}
+      <div className="hidden overflow-x-auto rounded-lg border md:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -171,7 +287,7 @@ export function UsersTab() {
                     <TableCell>
                       {u.businessUnitIds.map((id) => p.businessUnitName(id)).join(", ") || "—"}
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="tabular-nums">
                       {u.reportIds.length ? `${u.reportIds.length} assigned` : "By role"}
                     </TableCell>
                     <TableCell className="text-right">
@@ -181,20 +297,7 @@ export function UsersTab() {
                         disabled={lockedSuper || !u.isActive || busyId === u.id}
                         title="Generate account activation or reset link"
                         aria-label={`Generate account link for ${u.name}`}
-                        onClick={async () => {
-                          setBusyId(u.id);
-                          try {
-                            const res = await p.generateAccountLink(u.id);
-                            handleLinkIssued(u.email, res.accountPath);
-                            toast.success(`Account link generated for ${u.name}`);
-                          } catch (err) {
-                            toast.error(
-                              err instanceof Error ? err.message : "Could not generate link",
-                            );
-                          } finally {
-                            setBusyId(null);
-                          }
-                        }}
+                        onClick={() => void handleGenerateLink(u)}
                       >
                         <KeyRound className="size-4" />
                       </Button>
@@ -212,19 +315,7 @@ export function UsersTab() {
                         size="icon"
                         disabled={isSelf || lockedSuper || busyId === u.id}
                         aria-label={`Deactivate ${u.name}`}
-                        onClick={async () => {
-                          setBusyId(u.id);
-                          try {
-                            await p.deleteUser(u.id);
-                            toast.success(`${u.name} deactivated`);
-                          } catch (err) {
-                            toast.error(
-                              err instanceof Error ? err.message : "Could not deactivate user",
-                            );
-                          } finally {
-                            setBusyId(null);
-                          }
-                        }}
+                        onClick={() => void handleDeactivate(u)}
                       >
                         {busyId === u.id ? (
                           <Loader2 className="size-4 animate-spin" />
@@ -320,7 +411,7 @@ function UserDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && !submitting && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[90dvh] w-[calc(100%-1.5rem)] overflow-y-auto rounded-xl p-4 sm:max-w-2xl sm:p-6">
         <DialogHeader>
           <DialogTitle>{isNew ? "Add portal user" : "Edit user"}</DialogTitle>
           <DialogDescription>
@@ -337,6 +428,7 @@ function UserDialog({
                 id="u-name"
                 required
                 maxLength={100}
+                className="h-11 text-base sm:h-9 sm:text-sm"
                 value={form.name}
                 onChange={(e) => set({ name: e.target.value })}
                 disabled={submitting}
@@ -349,6 +441,7 @@ function UserDialog({
                 type="email"
                 required
                 maxLength={255}
+                className="h-11 text-base sm:h-9 sm:text-sm"
                 value={form.email}
                 onChange={(e) => set({ email: e.target.value })}
                 disabled={!isNew || submitting}
@@ -363,12 +456,12 @@ function UserDialog({
                 onValueChange={(v) => set({ role: v as Role })}
                 disabled={submitting}
               >
-                <SelectTrigger id="u-role">
+                <SelectTrigger id="u-role" className="h-11 sm:h-9">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {assignableRoles.map((r) => (
-                    <SelectItem key={r} value={r}>
+                    <SelectItem key={r} value={r} className="min-h-[40px] sm:min-h-[32px]">
                       {r}
                     </SelectItem>
                   ))}
@@ -376,7 +469,7 @@ function UserDialog({
               </Select>
             </div>
             {!isNew ? (
-              <label className="mt-5 flex items-center gap-2 text-sm text-foreground">
+              <label className="flex min-h-[40px] items-center gap-2 text-sm text-foreground sm:mt-5">
                 <Switch
                   checked={form.isActive}
                   onCheckedChange={(isActive) => set({ isActive })}
@@ -409,11 +502,17 @@ function UserDialog({
             onChange={(reportIds) => set({ reportIds })}
             empty="Choose a company first."
           />
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 sm:h-9"
+              onClick={onClose}
+              disabled={submitting}
+            >
               Cancel
             </Button>
-            <Button type="submit" disabled={submitting}>
+            <Button type="submit" className="h-11 sm:h-9" disabled={submitting}>
               {submitting ? (
                 <>
                   <Loader2 className="size-4 animate-spin" />

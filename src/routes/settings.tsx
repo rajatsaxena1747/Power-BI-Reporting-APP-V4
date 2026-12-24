@@ -5,7 +5,6 @@ import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
 import { usePortal } from "@/components/portal-provider";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -78,7 +77,7 @@ function SettingsPage() {
     <div className="max-w-3xl">
       <PageHeader title="Settings" description="Your portal preferences and account details." />
 
-      <section className="rounded-lg border bg-card p-5 shadow-(--shadow-card)">
+      <section className="rounded-xl border bg-card p-4 shadow-(--shadow-card) sm:p-5">
         <h2 className="text-base font-semibold text-foreground">Working context</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           The company and business unit used across the portal.
@@ -91,12 +90,12 @@ function SettingsPage() {
               onValueChange={p.selectCompany}
               disabled={p.companies.length === 0}
             >
-              <SelectTrigger id="settings-company">
+              <SelectTrigger id="settings-company" className="h-11 sm:h-9">
                 <SelectValue placeholder="No company assigned" />
               </SelectTrigger>
               <SelectContent>
                 {p.companies.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
+                  <SelectItem key={c.id} value={c.id} className="min-h-[40px] sm:min-h-[32px]">
                     {c.name}
                   </SelectItem>
                 ))}
@@ -110,15 +109,17 @@ function SettingsPage() {
               onValueChange={p.selectBusinessUnit}
               disabled={units.length === 0 && !allowAllUnits}
             >
-              <SelectTrigger id="settings-bu">
+              <SelectTrigger id="settings-bu" className="h-11 sm:h-9">
                 <SelectValue placeholder="Select business unit" />
               </SelectTrigger>
               <SelectContent>
                 {allowAllUnits ? (
-                  <SelectItem value={ALL_BUSINESS_UNITS}>All business units</SelectItem>
+                  <SelectItem value={ALL_BUSINESS_UNITS} className="min-h-[40px] sm:min-h-[32px]">
+                    All business units
+                  </SelectItem>
                 ) : null}
                 {units.map((b) => (
-                  <SelectItem key={b.id} value={b.id}>
+                  <SelectItem key={b.id} value={b.id} className="min-h-[40px] sm:min-h-[32px]">
                     {b.name}
                   </SelectItem>
                 ))}
@@ -128,36 +129,37 @@ function SettingsPage() {
         </div>
       </section>
 
-      <section className="mt-4 rounded-lg border bg-card p-5 shadow-(--shadow-card)">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      <section className="mt-4 rounded-xl border bg-card p-4 shadow-(--shadow-card) sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-4">
           <div>
             <h2 className="text-base font-semibold text-foreground">Account</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               Authenticated account and role assigned by your administrator.
             </p>
           </div>
-          <Button variant="outline" size="sm" onClick={() => void handleSignOut()}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-10 w-full sm:h-9 sm:w-auto"
+            onClick={() => void handleSignOut()}
+          >
             <LogOut className="size-4" />
             Sign out
           </Button>
         </div>
 
-        <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+        <dl className="mt-4 grid gap-3.5 text-sm sm:grid-cols-2">
           <div>
             <dt className="text-xs text-muted-foreground">Name</dt>
             <dd className="font-medium text-foreground">{p.currentUserName}</dd>
           </div>
           <div>
             <dt className="text-xs text-muted-foreground">Email</dt>
-            <dd className="font-medium text-foreground">{p.currentUserEmail}</dd>
+            <dd className="break-all font-medium text-foreground">{p.currentUserEmail}</dd>
           </div>
           <div>
             <dt className="text-xs text-muted-foreground">Assigned role</dt>
-            <dd className="mt-0.5">
-              <Badge variant="secondary" className="font-normal">
-                {p.currentRole}
-              </Badge>
-            </dd>
+            <dd className="mt-0.5 font-medium text-primary">{p.currentRole}</dd>
           </div>
           <div>
             <dt className="text-xs text-muted-foreground">Company scope</dt>
@@ -171,7 +173,7 @@ function SettingsPage() {
 
         {p.isAdmin ? (
           <div className="mt-4 border-t pt-4">
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="outline" size="sm" className="h-10 w-full sm:h-9 sm:w-auto">
               <Link to="/admin">
                 <ShieldCheck className="size-4" />
                 Open Administration
@@ -181,7 +183,7 @@ function SettingsPage() {
         ) : null}
       </section>
 
-      <section className="mt-4 rounded-lg border bg-card p-5 shadow-(--shadow-card)">
+      <section className="mt-4 rounded-xl border bg-card p-4 shadow-(--shadow-card) sm:p-5">
         <h2 className="text-base font-semibold text-foreground">Change password</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Update your password for this reporting portal account.
@@ -193,6 +195,7 @@ function SettingsPage() {
               id="pw-current"
               type="password"
               autoComplete="current-password"
+              className="h-11 text-base sm:h-9 sm:text-sm"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
               disabled={changingPassword}
@@ -206,6 +209,7 @@ function SettingsPage() {
               type="password"
               autoComplete="new-password"
               minLength={8}
+              className="h-11 text-base sm:h-9 sm:text-sm"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               disabled={changingPassword}
@@ -219,6 +223,7 @@ function SettingsPage() {
               type="password"
               autoComplete="new-password"
               minLength={8}
+              className="h-11 text-base sm:h-9 sm:text-sm"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               disabled={changingPassword}
@@ -226,7 +231,12 @@ function SettingsPage() {
             />
           </div>
           <div className="sm:col-span-3">
-            <Button type="submit" size="sm" disabled={changingPassword}>
+            <Button
+              type="submit"
+              size="sm"
+              className="h-11 w-full sm:h-9 sm:w-auto"
+              disabled={changingPassword}
+            >
               {changingPassword ? (
                 <>
                   <Loader2 className="size-4 animate-spin" />
@@ -243,35 +253,35 @@ function SettingsPage() {
         </form>
       </section>
 
-      <section className="mt-4 rounded-lg border bg-card p-5 shadow-(--shadow-card)">
+      <section className="mt-4 rounded-xl border bg-card p-4 shadow-(--shadow-card) sm:p-5">
         <h2 className="text-base font-semibold text-foreground">Security &amp; services</h2>
         <ul className="mt-3 divide-y">
-          <li className="flex items-center justify-between gap-3 py-3">
+          <li className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
             <span className="flex min-w-0 items-center gap-2 text-sm text-foreground">
               <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
-              <span className="truncate">Portal Authentication &amp; Role Verification</span>
+              <span>Portal Authentication &amp; Role Verification</span>
             </span>
-            <Badge variant="secondary" className="shrink-0 font-normal">
+            <span className="pl-6 text-xs font-medium text-emerald-700 sm:shrink-0 sm:pl-0 dark:text-emerald-400">
               Active
-            </Badge>
+            </span>
           </li>
-          <li className="flex items-center justify-between gap-3 py-3">
+          <li className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
             <span className="flex min-w-0 items-center gap-2 text-sm text-foreground">
               <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
-              <span className="truncate">Company, business unit and user permissions</span>
+              <span>Company, business unit and user permissions</span>
             </span>
-            <Badge variant="secondary" className="shrink-0 font-normal">
+            <span className="pl-6 text-xs font-medium text-emerald-700 sm:shrink-0 sm:pl-0 dark:text-emerald-400">
               Enforced
-            </Badge>
+            </span>
           </li>
-          <li className="flex items-center justify-between gap-3 py-3">
+          <li className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
             <span className="flex min-w-0 items-center gap-2 text-sm text-foreground">
               <CircleDashed className="size-4 shrink-0 text-muted-foreground" />
-              <span className="truncate">Power BI Embedded App-Owns-Data Token Service</span>
+              <span>Power BI Embedded App-Owns-Data Token Service</span>
             </span>
-            <Badge variant="outline" className="shrink-0 font-normal">
+            <span className="pl-6 text-xs text-muted-foreground sm:shrink-0 sm:pl-0">
               Ready for workspace IDs
-            </Badge>
+            </span>
           </li>
         </ul>
       </section>

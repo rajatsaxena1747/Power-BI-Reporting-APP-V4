@@ -51,11 +51,31 @@ function AdminPage() {
         value={current}
         onValueChange={(v) => navigate({ to: ".", replace: true, search: { tab: v } })}
       >
-        <TabsList>
-          <TabsTrigger value="reports">Reports</TabsTrigger>
-          <TabsTrigger value="users">Users &amp; Roles</TabsTrigger>
-          <TabsTrigger value="structure">Companies &amp; Business Units</TabsTrigger>
-          <TabsTrigger value="activity">Report Activity</TabsTrigger>
+        <TabsList className="no-scrollbar flex h-auto w-full justify-start gap-1 overflow-x-auto p-1 sm:inline-flex sm:w-auto">
+          <TabsTrigger
+            value="reports"
+            className="min-h-[38px] shrink-0 whitespace-nowrap px-3.5 sm:min-h-[32px] sm:px-3"
+          >
+            Reports
+          </TabsTrigger>
+          <TabsTrigger
+            value="users"
+            className="min-h-[38px] shrink-0 whitespace-nowrap px-3.5 sm:min-h-[32px] sm:px-3"
+          >
+            Users &amp; Roles
+          </TabsTrigger>
+          <TabsTrigger
+            value="structure"
+            className="min-h-[38px] shrink-0 whitespace-nowrap px-3.5 sm:min-h-[32px] sm:px-3"
+          >
+            Companies &amp; Units
+          </TabsTrigger>
+          <TabsTrigger
+            value="activity"
+            className="min-h-[38px] shrink-0 whitespace-nowrap px-3.5 sm:min-h-[32px] sm:px-3"
+          >
+            Activity
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="reports" className="mt-4">
           <ReportsTab />

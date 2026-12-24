@@ -21,7 +21,6 @@ import { useEffect, useRef, useState } from "react";
 import { usePortal } from "@/components/portal-provider";
 import { PublicEmbed } from "@/components/public-embed";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -178,7 +177,7 @@ function ReportViewer() {
           <AlertDescription>{viewLogError}</AlertDescription>
         </Alert>
       ) : null}
-      <Breadcrumb>
+      <Breadcrumb className="hidden md:block">
         <BreadcrumbList>
           <BreadcrumbItem>
             <BreadcrumbLink asChild>
@@ -206,23 +205,38 @@ function ReportViewer() {
         </BreadcrumbList>
       </Breadcrumb>
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col gap-2.5 md:mt-3 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3">
         <div className="flex min-w-0 items-center gap-2">
-          <Button asChild variant="outline" size="sm">
-            <Link to="/reports">
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="h-10 shrink-0 px-2.5 md:h-9 md:px-3"
+          >
+            <Link to="/reports" aria-label="Back to reports">
               <ArrowLeft className="size-4" />
-              Back to reports
+              <span className="hidden sm:inline">Back to reports</span>
             </Link>
           </Button>
-          <h1 className="truncate text-xl font-semibold tracking-tight text-foreground">
+          <h1 className="min-w-0 flex-1 truncate text-lg font-semibold tracking-tight text-foreground sm:text-xl">
             {report.name}
           </h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
           <Button
             variant="outline"
             size="icon"
-            className="size-8"
+            className="size-10 shrink-0 md:hidden"
+            aria-pressed={favourite}
+            aria-label={favourite ? "Remove from favourites" : "Add to favourites"}
+            onClick={() => p.toggleFavourite(report.id)}
+          >
+            <Star className={cn("size-4.5", favourite && "fill-primary text-primary")} />
+          </Button>
+        </div>
+        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 md:flex-wrap md:overflow-visible md:pb-0">
+          <Button
+            variant="outline"
+            size="icon"
+            className="hidden size-8 md:inline-flex"
             aria-pressed={favourite}
             aria-label={favourite ? "Remove from favourites" : "Add to favourites"}
             onClick={() => p.toggleFavourite(report.id)}
@@ -231,7 +245,7 @@ function ReportViewer() {
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm">
+              <Button variant="outline" size="sm" className="h-9 shrink-0 whitespace-nowrap md:h-8">
                 Switch report
                 <ChevronDown className="size-4" />
               </Button>
@@ -240,7 +254,12 @@ function ReportViewer() {
               <DropdownMenuLabel>{p.categoryName(report.categoryId)}</DropdownMenuLabel>
               <DropdownMenuSeparator />
               {related.map((r) => (
-                <DropdownMenuItem key={r.id} asChild disabled={r.id === report.id}>
+                <DropdownMenuItem
+                  key={r.id}
+                  asChild
+                  disabled={r.id === report.id}
+                  className="min-h-[40px] md:min-h-[32px]"
+                >
                   <Link to="/reports/$reportId" params={{ reportId: r.id }}>
                     <span className="truncate">{r.name}</span>
                     {r.id === report.id ? (
@@ -251,7 +270,7 @@ function ReportViewer() {
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-          <div className="flex items-center rounded-md border">
+          <div className="hidden items-center rounded-md border sm:flex">
             <Button
               variant="ghost"
               size="icon"
@@ -275,33 +294,37 @@ function ReportViewer() {
           <Button
             variant="outline"
             size="sm"
+            className="h-9 shrink-0 whitespace-nowrap md:h-8"
             disabled={!report.publicEmbedUrl}
             onClick={() => setReloadKey((k) => k + 1)}
           >
             <RefreshCw className="size-4" />
             Refresh
           </Button>
-          <Button variant="outline" size="sm" onClick={toggleFullscreen}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9 shrink-0 whitespace-nowrap md:h-8"
+            onClick={toggleFullscreen}
+          >
             {fullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-            {fullscreen ? "Exit full screen" : "Full screen"}
+            {fullscreen ? "Exit" : "Full screen"}
           </Button>
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
-        <Badge variant="secondary" className="font-normal">
-          {p.categoryName(report.categoryId)}
-        </Badge>
-        <span className="inline-flex items-center gap-1.5">
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground md:mt-3 md:gap-x-4 md:gap-y-1.5">
+        <span className="font-medium text-primary/90">{p.categoryName(report.categoryId)}</span>
+        <span className="inline-flex items-center gap-1">
           <Building2 className="size-3.5" />
           {p.companyName(report.companyId)}
         </span>
-        <span className="inline-flex items-center gap-1.5">
+        <span className="inline-flex items-center gap-1">
           <Network className="size-3.5" />
           {report.businessUnitIds.map((id) => p.businessUnitName(id)).join(", ") ||
             "No business unit"}
         </span>
-        <span className="inline-flex items-center gap-1.5">
+        <span className="inline-flex items-center gap-1 tabular-nums">
           <CalendarDays className="size-3.5" />
           Added {format(parseISO(report.addedAt), "d MMM yyyy")}
         </span>
@@ -313,10 +336,10 @@ function ReportViewer() {
         ref={frameRef}
         data-testid="report-embed"
         className={cn(
-          "mt-4 flex h-[calc(100dvh-17rem)] min-h-[520px] rounded-lg border bg-muted/40",
+          "mt-3 flex h-[calc(100dvh-16rem)] min-h-[380px] rounded-xl border bg-muted/40 sm:mt-4 sm:h-[calc(100dvh-17rem)] sm:min-h-[520px] sm:rounded-lg",
           report.publicEmbedUrl
             ? "overflow-hidden bg-background"
-            : "items-center justify-center p-6",
+            : "items-center justify-center p-5 sm:p-6",
         )}
       >
         {report.publicEmbedUrl ? (

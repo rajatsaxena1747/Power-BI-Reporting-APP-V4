@@ -10,19 +10,27 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-      <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">{title}</h1>
-        {description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
+    <div className="mb-4 flex flex-wrap items-end justify-between gap-3 sm:mb-6">
+      <div className="min-w-0 flex-1">
+        <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+          {title}
+        </h1>
+        {description ? (
+          <p className="mt-0.5 text-sm text-muted-foreground sm:mt-1">{description}</p>
+        ) : null}
       </div>
-      {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
+      {actions ? (
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0">
+          {actions}
+        </div>
+      ) : null}
     </div>
   );
 }
 
 export function EmptyState({ title, hint }: { title: string; hint?: string }) {
   return (
-    <div className="rounded-lg border border-dashed bg-muted/40 px-6 py-10 text-center">
+    <div className="rounded-xl border border-dashed bg-muted/40 px-5 py-8 text-center sm:px-6 sm:py-10">
       <p className="text-sm font-medium text-foreground">{title}</p>
       {hint ? <p className="mt-1 text-sm text-muted-foreground">{hint}</p> : null}
     </div>

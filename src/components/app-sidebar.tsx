@@ -76,7 +76,12 @@ export function AppSidebar() {
             <SidebarMenu>
               {browse.map((item) => (
                 <SidebarMenuItem key={item.to}>
-                  <SidebarMenuButton asChild isActive={isActive(item.to)} tooltip={item.title}>
+                  <SidebarMenuButton
+                    asChild
+                    isActive={isActive(item.to)}
+                    tooltip={item.title}
+                    className="max-md:h-11 max-md:text-[15px]"
+                  >
                     <Link to={item.to} onClick={close}>
                       <item.icon />
                       <span>{item.title}</span>
@@ -86,10 +91,14 @@ export function AppSidebar() {
                     <SidebarMenuSub aria-label="Report categories">
                       {categories.map((c) => (
                         <SidebarMenuSubItem key={c.id}>
-                          <SidebarMenuSubButton asChild isActive={activeCategory === c.id}>
+                          <SidebarMenuSubButton
+                            asChild
+                            isActive={activeCategory === c.id}
+                            className="max-md:h-10 max-md:text-sm"
+                          >
                             <Link to="/reports" search={{ category: c.id }} onClick={close}>
                               <span className="truncate">{c.name}</span>
-                              <span className="ml-auto text-xs text-muted-foreground">
+                              <span className="ml-auto text-xs tabular-nums text-muted-foreground">
                                 {scopedReports.filter((r) => r.categoryId === c.id).length}
                               </span>
                             </Link>
@@ -111,7 +120,12 @@ export function AppSidebar() {
                 .filter((item) => !item.adminOnly || isAdmin)
                 .map((item) => (
                   <SidebarMenuItem key={item.to}>
-                    <SidebarMenuButton asChild isActive={isActive(item.to)} tooltip={item.title}>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={isActive(item.to)}
+                      tooltip={item.title}
+                      className="max-md:h-11 max-md:text-[15px]"
+                    >
                       <Link to={item.to} onClick={close}>
                         <item.icon />
                         <span>{item.title}</span>

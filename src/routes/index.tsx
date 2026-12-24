@@ -1,6 +1,14 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { format, parseISO } from "date-fns";
-import { Building2, Clock, FileBarChart, Network, Sparkles, Star } from "lucide-react";
+import {
+  Building2,
+  ChevronRight,
+  Clock,
+  FileBarChart,
+  Network,
+  Sparkles,
+  Star,
+} from "lucide-react";
 import type { ReactNode } from "react";
 
 import { EmptyState } from "@/components/page-header";
@@ -15,15 +23,29 @@ export const Route = createFileRoute("/")({
   component: Home,
 });
 
-function Stat({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
+function Stat({
+  icon,
+  label,
+  value,
+  tabular,
+}: {
+  icon: ReactNode;
+  label: string;
+  value: string;
+  tabular?: boolean;
+}) {
   return (
-    <div className="flex items-center gap-3 rounded-lg border bg-card p-4 shadow-(--shadow-card)">
-      <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-accent text-accent-foreground">
+    <div className="flex flex-col gap-2 rounded-xl border bg-card p-3.5 shadow-(--shadow-card) sm:flex-row sm:items-center sm:gap-3 sm:p-4">
+      <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground sm:size-10">
         {icon}
       </div>
       <div className="min-w-0">
-        <p className="text-xs text-muted-foreground">{label}</p>
-        <p className="line-clamp-2 text-base font-semibold leading-snug text-foreground">{value}</p>
+        <p className="truncate text-[11px] font-medium text-muted-foreground sm:text-xs">{label}</p>
+        <p
+          className={`mt-0.5 line-clamp-2 text-sm font-semibold leading-snug text-foreground sm:mt-0 sm:text-base ${tabular ? "tabular-nums" : ""}`}
+        >
+          {value}
+        </p>
       </div>
     </div>
   );
@@ -32,18 +54,33 @@ function Stat({ icon, label, value }: { icon: ReactNode; label: string; value: s
 function Section({
   icon,
   title,
+  viewAllTo,
+  showViewAll,
   children,
 }: {
   icon: ReactNode;
   title: string;
+  viewAllTo?: "/recent" | "/favourites" | "/reports";
+  showViewAll?: boolean;
   children: ReactNode;
 }) {
   return (
-    <section className="mt-8">
-      <h2 className="mb-3 flex items-center gap-2 text-base font-semibold text-foreground">
-        <span className="text-primary">{icon}</span>
-        {title}
-      </h2>
+    <section className="mt-6 sm:mt-8">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-[15px] font-semibold text-foreground sm:text-base">
+          <span className="text-primary">{icon}</span>
+          {title}
+        </h2>
+        {viewAllTo && showViewAll ? (
+          <Link
+            to={viewAllTo}
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-0.5 whitespace-nowrap text-xs font-medium text-primary hover:underline"
+          >
+            View all
+            <ChevronRight className="size-3.5" />
+          </Link>
+        ) : null}
+      </div>
       {children}
     </section>
   );
@@ -62,18 +99,18 @@ function Home() {
 
   return (
     <div>
-      <div className="rounded-xl border bg-card p-6 shadow-(--shadow-card)">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="rounded-xl border bg-card p-4 shadow-(--shadow-card) sm:p-6">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:flex-wrap sm:items-center">
           <div className="min-w-0">
-            <p className="text-sm font-medium text-primary">{p.currentRole}</p>
+            <p className="text-xs font-medium text-primary sm:text-sm">{p.currentRole}</p>
             <h1 className="mt-1 text-2xl font-semibold tracking-tight text-foreground md:text-3xl">
               Welcome back, {firstName}
             </h1>
-            <p className="mt-2 text-sm text-muted-foreground">
+            <p className="mt-1.5 text-sm text-muted-foreground sm:mt-2">
               Open your Power BI reports for the selected company and business unit.
             </p>
           </div>
-          <Button asChild>
+          <Button asChild className="h-11 w-full sm:h-10 sm:w-auto">
             <Link to="/reports">
               <FileBarChart className="size-4" />
               Browse all reports
@@ -82,30 +119,37 @@ function Home() {
         </div>
       </div>
 
-      <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mt-3 grid grid-cols-2 gap-2.5 sm:mt-4 sm:gap-4 xl:grid-cols-4">
         <Stat
-          icon={<Building2 className="size-5" />}
-          label="Selected company"
+          icon={<Building2 className="size-4.5 sm:size-5" />}
+          label="Company"
           value={p.companyName(p.selectedCompanyId)}
         />
         <Stat
-          icon={<Network className="size-5" />}
-          label="Selected business unit"
+          icon={<Network className="size-4.5 sm:size-5" />}
+          label="Business unit"
           value={p.businessUnitName(p.selectedBusinessUnitId)}
         />
         <Stat
-          icon={<FileBarChart className="size-5" />}
-          label="Total available reports"
+          icon={<FileBarChart className="size-4.5 sm:size-5" />}
+          label="Available reports"
           value={String(p.scopedReports.length)}
+          tabular
         />
         <Stat
-          icon={<Sparkles className="size-5" />}
-          label="Latest report added"
+          icon={<Sparkles className="size-4.5 sm:size-5" />}
+          label="Latest added"
           value={latest ? format(parseISO(latest.addedAt), "d MMM yyyy") : "—"}
+          tabular
         />
       </div>
 
-      <Section icon={<Clock className="size-4" />} title="Recently viewed">
+      <Section
+        icon={<Clock className="size-4" />}
+        title="Recently viewed"
+        viewAllTo="/recent"
+        showViewAll={recent.length > 0}
+      >
         {recent.length ? (
           <ReportGrid reports={recent} />
         ) : (
@@ -113,7 +157,12 @@ function Home() {
         )}
       </Section>
 
-      <Section icon={<Star className="size-4" />} title="Favourite reports">
+      <Section
+        icon={<Star className="size-4" />}
+        title="Favourite reports"
+        viewAllTo="/favourites"
+        showViewAll={favourites.length > 0}
+      >
         {favourites.length ? (
           <ReportGrid reports={favourites} />
         ) : (
@@ -124,7 +173,12 @@ function Home() {
         )}
       </Section>
 
-      <Section icon={<Sparkles className="size-4" />} title="Recently added">
+      <Section
+        icon={<Sparkles className="size-4" />}
+        title="Recently added"
+        viewAllTo="/reports"
+        showViewAll={newest.length > 0}
+      >
         {newest.length ? (
           <ReportGrid reports={newest} />
         ) : (

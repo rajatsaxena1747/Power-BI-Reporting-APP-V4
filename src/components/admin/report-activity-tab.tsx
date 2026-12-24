@@ -79,52 +79,75 @@ export function ReportActivityTab() {
     all: "all time",
   }[range];
 
+  const emptyMessage =
+    loading && currentEntries.length === 0
+      ? "Loading report activity…"
+      : error && currentEntries.length === 0
+        ? "Report activity is unavailable."
+        : currentEntries.length
+          ? "No activity matches your search."
+          : "No report views recorded yet.";
+
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
+      <div className="mb-3 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
+        <p className="text-sm tabular-nums text-muted-foreground">
           {loadedRange !== range
             ? "Loading report activity…"
             : `${totalViews} authorized report opens in ${rangeLabel} across ${currentEntries.length} user/report pairs.`}
         </p>
-        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-          <Select
-            value={range}
-            onValueChange={(value) => {
-              const nextRange = REPORT_ACTIVITY_RANGES.find((candidate) => candidate === value);
-              if (nextRange) setRange(nextRange);
-            }}
-          >
-            <SelectTrigger aria-label="Filter report activity by time" className="sm:w-44">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="week">Last week</SelectItem>
-              <SelectItem value="month">Last month</SelectItem>
-              <SelectItem value="quarter">Last quarter</SelectItem>
-              <SelectItem value="all">All time</SelectItem>
-            </SelectContent>
-          </Select>
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
+          <div className="flex gap-2">
+            <Select
+              value={range}
+              onValueChange={(value) => {
+                const nextRange = REPORT_ACTIVITY_RANGES.find((candidate) => candidate === value);
+                if (nextRange) setRange(nextRange);
+              }}
+            >
+              <SelectTrigger
+                aria-label="Filter report activity by time"
+                className="h-10 min-w-0 flex-1 sm:h-9 sm:w-44 sm:flex-none"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="week" className="min-h-[40px] sm:min-h-[32px]">
+                  Last week
+                </SelectItem>
+                <SelectItem value="month" className="min-h-[40px] sm:min-h-[32px]">
+                  Last month
+                </SelectItem>
+                <SelectItem value="quarter" className="min-h-[40px] sm:min-h-[32px]">
+                  Last quarter
+                </SelectItem>
+                <SelectItem value="all" className="min-h-[40px] sm:min-h-[32px]">
+                  All time
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-10 shrink-0 sm:h-9"
+              onClick={() => void loadActivity()}
+              disabled={loading}
+            >
+              {loading ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <RefreshCw className="size-4" />
+              )}
+              Refresh
+            </Button>
+          </div>
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search users or reports"
             aria-label="Search report activity"
-            className="sm:w-64"
+            className="h-10 text-base sm:h-9 sm:w-64 sm:text-sm"
           />
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => void loadActivity()}
-            disabled={loading}
-          >
-            {loading ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <RefreshCw className="size-4" />
-            )}
-            Refresh
-          </Button>
         </div>
       </div>
 
@@ -141,7 +164,36 @@ export function ReportActivityTab() {
         </p>
       ) : null}
 
-      <div className="overflow-x-auto rounded-lg border">
+      {/* Mobile stacked activity list */}
+      <div className="divide-y overflow-hidden rounded-xl border bg-card md:hidden">
+        {filteredEntries.length === 0 ? (
+          <p className="px-4 py-8 text-center text-sm text-muted-foreground">{emptyMessage}</p>
+        ) : (
+          filteredEntries.map((entry) => (
+            <div key={`${entry.userId}:${entry.reportId}`} className="flex items-start gap-3 p-3.5">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold text-foreground">{entry.reportName}</p>
+                <p className="mt-0.5 truncate text-xs text-foreground/80">{entry.userName}</p>
+                <p className="truncate text-[11px] text-muted-foreground">{entry.userEmail}</p>
+                <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">
+                  {new Date(entry.lastViewedAt).toLocaleString()}
+                </p>
+              </div>
+              <div className="shrink-0 text-right">
+                <p className="text-lg font-semibold leading-none tabular-nums text-foreground">
+                  {entry.viewCount}
+                </p>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  {entry.viewCount === 1 ? "open" : "opens"}
+                </p>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Desktop table */}
+      <div className="hidden overflow-x-auto rounded-lg border md:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -152,24 +204,10 @@ export function ReportActivityTab() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {loading && currentEntries.length === 0 ? (
+            {filteredEntries.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={4} className="py-8 text-center text-sm text-muted-foreground">
-                  Loading report activity…
-                </TableCell>
-              </TableRow>
-            ) : error && currentEntries.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={4} className="py-8 text-center text-sm text-muted-foreground">
-                  Report activity is unavailable.
-                </TableCell>
-              </TableRow>
-            ) : filteredEntries.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={4} className="py-8 text-center text-sm text-muted-foreground">
-                  {currentEntries.length
-                    ? "No activity matches your search."
-                    : "No report views recorded yet."}
+                  {emptyMessage}
                 </TableCell>
               </TableRow>
             ) : (
@@ -181,7 +219,9 @@ export function ReportActivityTab() {
                   </TableCell>
                   <TableCell className="font-medium">{entry.reportName}</TableCell>
                   <TableCell className="text-right tabular-nums">{entry.viewCount}</TableCell>
-                  <TableCell>{new Date(entry.lastViewedAt).toLocaleString()}</TableCell>
+                  <TableCell className="tabular-nums">
+                    {new Date(entry.lastViewedAt).toLocaleString()}
+                  </TableCell>
                 </TableRow>
               ))
             )}

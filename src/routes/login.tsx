@@ -182,8 +182,8 @@ function LoginPage() {
   const displayError = error ?? (mode === "sign-in" ? p.deniedMessage : null);
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-muted/30 px-4 py-12">
-      <div className="w-full max-w-md rounded-xl border bg-card p-6 shadow-(--shadow-card) sm:p-8">
+    <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-muted/30 px-4 py-8 pb-[max(2rem,env(safe-area-inset-bottom))]">
+      <div className="w-full max-w-md rounded-2xl border bg-card p-5 shadow-(--shadow-card) sm:p-8">
         <div className="flex items-center gap-3">
           <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <BarChart3 className="size-5" />
@@ -234,12 +234,13 @@ function LoginPage() {
                   autoComplete="one-time-code"
                   inputMode="numeric"
                   required
+                  className="h-11 text-base sm:h-10 sm:text-sm"
                   value={verificationCode}
                   onChange={(e) => setVerificationCode(e.target.value)}
                   disabled={submitting}
                 />
               </div>
-              <Button type="submit" className="w-full" disabled={submitting}>
+              <Button type="submit" className="h-11 w-full sm:h-10" disabled={submitting}>
                 {submitting ? (
                   <>
                     <Loader2 className="size-4 animate-spin" />
@@ -304,7 +305,7 @@ function LoginPage() {
                     autoComplete="name"
                     required
                     placeholder="Your full name"
-                    className="pl-9"
+                    className="h-11 pl-9 text-base sm:h-10 sm:text-sm"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     disabled={submitting}
@@ -322,7 +323,7 @@ function LoginPage() {
                     autoComplete="email"
                     required
                     placeholder="admin@company.com"
-                    className="pl-9"
+                    className="h-11 pl-9 text-base sm:h-10 sm:text-sm"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     disabled={submitting}
@@ -341,7 +342,7 @@ function LoginPage() {
                     required
                     minLength={8}
                     placeholder="Minimum 8 characters"
-                    className="pl-9 pr-10"
+                    className="h-11 pl-9 pr-12 text-base sm:h-10 sm:text-sm"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     disabled={submitting}
@@ -350,7 +351,7 @@ function LoginPage() {
                     type="button"
                     aria-label={showPassword ? "Hide password" : "Show password"}
                     onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
+                    className="absolute right-1 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
                   >
                     {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                   </button>
@@ -368,7 +369,7 @@ function LoginPage() {
                     required
                     minLength={8}
                     placeholder="Re-enter your password"
-                    className="pl-9"
+                    className="h-11 pl-9 text-base sm:h-10 sm:text-sm"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     disabled={submitting}
@@ -376,7 +377,7 @@ function LoginPage() {
                 </div>
               </div>
 
-              <Button type="submit" className="w-full" disabled={submitting}>
+              <Button type="submit" className="h-11 w-full sm:h-10" disabled={submitting}>
                 {submitting ? (
                   <>
                     <Loader2 className="size-4 animate-spin" />
@@ -445,7 +446,7 @@ function LoginPage() {
                     autoComplete="email"
                     required
                     placeholder="name@company.com"
-                    className="pl-9"
+                    className="h-11 pl-9 text-base sm:h-10 sm:text-sm"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     disabled={submitting}
@@ -471,7 +472,7 @@ function LoginPage() {
                     autoComplete="current-password"
                     required
                     placeholder="Enter your password"
-                    className="pl-9 pr-10"
+                    className="h-11 pl-9 pr-12 text-base sm:h-10 sm:text-sm"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     disabled={submitting}
@@ -480,14 +481,14 @@ function LoginPage() {
                     type="button"
                     aria-label={showPassword ? "Hide password" : "Show password"}
                     onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
+                    className="absolute right-1 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
                   >
                     {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                   </button>
                 </div>
               </div>
 
-              <Button type="submit" className="w-full" disabled={submitting}>
+              <Button type="submit" className="h-11 w-full sm:h-10" disabled={submitting}>
                 {submitting ? (
                   <>
                     <Loader2 className="size-4 animate-spin" />

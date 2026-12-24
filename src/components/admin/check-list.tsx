@@ -18,9 +18,12 @@ export function CheckList<T extends string>({
     <fieldset className="space-y-1.5">
       <legend className="mb-1.5 text-sm font-medium text-foreground">{legend}</legend>
       {options.length ? (
-        <div className="grid max-h-40 gap-2 overflow-y-auto rounded-md border p-3 sm:grid-cols-2">
+        <div className="grid max-h-48 gap-1.5 overflow-y-auto rounded-lg border p-2.5 sm:max-h-40 sm:grid-cols-2 sm:gap-2 sm:p-3">
           {options.map((o) => (
-            <label key={o.value} className="flex items-center gap-2 text-sm text-foreground">
+            <label
+              key={o.value}
+              className="flex min-h-[38px] cursor-pointer items-center gap-2.5 rounded-md px-1.5 text-sm text-foreground transition-colors active:bg-muted sm:min-h-0 sm:px-0"
+            >
               <Checkbox
                 checked={selected.includes(o.value)}
                 onCheckedChange={() => onChange(toggleIn(selected, o.value))}

@@ -39,12 +39,12 @@ export function ReportSearch() {
   return (
     <>
       <Button
-        variant="outline"
-        className="h-9 shrink-0 gap-2 px-2.5 text-muted-foreground lg:w-56 lg:justify-start"
+        variant="ghost"
+        className="size-10 shrink-0 rounded-full p-0 text-muted-foreground md:h-9 md:w-auto md:rounded-md md:border md:bg-background md:px-2.5 lg:w-56 lg:justify-start"
         aria-label="Find a report"
         onClick={() => setOpen(true)}
       >
-        <Search className="size-4" />
+        <Search className="size-4.5 md:size-4" />
         <span className="hidden lg:inline">Find a report</span>
         <kbd className="ml-auto hidden rounded border bg-muted px-1.5 text-[10px] font-medium lg:inline">
           Ctrl K
@@ -55,8 +55,8 @@ export function ReportSearch() {
         <DialogDescription className="sr-only">
           Type a report name and press Enter to open it.
         </DialogDescription>
-        <CommandInput placeholder="Type a report name…" />
-        <CommandList>
+        <CommandInput placeholder="Type a report name…" className="text-base md:text-sm" />
+        <CommandList className="max-h-[60dvh] md:max-h-[340px]">
           <CommandEmpty>No reports found.</CommandEmpty>
           {groups.map((c) => (
             <CommandGroup key={c.id} heading={c.name}>
@@ -67,6 +67,7 @@ export function ReportSearch() {
                     key={r.id}
                     value={`${r.name} ${r.id}`}
                     keywords={[c.name, r.description]}
+                    className="min-h-[44px] py-2.5 md:min-h-[36px] md:py-1.5"
                     onSelect={() => {
                       setOpen(false);
                       void navigate({ to: "/reports/$reportId", params: { reportId: r.id } });
@@ -74,7 +75,7 @@ export function ReportSearch() {
                   >
                     <Icon className="text-primary" />
                     <span className="truncate">{r.name}</span>
-                    <span className="ml-auto truncate text-xs text-muted-foreground">
+                    <span className="ml-auto hidden truncate text-xs text-muted-foreground sm:inline">
                       {p.companyName(r.companyId)}
                     </span>
                   </CommandItem>
