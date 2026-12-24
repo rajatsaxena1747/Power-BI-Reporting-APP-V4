@@ -4,13 +4,13 @@ import { ArrowRight, Building2, Network, Star } from "lucide-react";
 import { usePortal } from "@/components/portal-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { categoryIcon } from "@/lib/category-icons";
+import { reportIcon } from "@/lib/category-icons";
 import type { Report } from "@/lib/portal-data";
 import { cn } from "@/lib/utils";
 
 export function ReportCard({ report }: { report: Report }) {
   const p = usePortal();
-  const Icon = categoryIcon(report.categoryId);
+  const Icon = reportIcon(report);
   const favourite = p.favouriteIds.includes(report.id);
 
   return (

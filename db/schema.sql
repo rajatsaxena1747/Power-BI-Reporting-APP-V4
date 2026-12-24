@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS portal_reports (
   category_id TEXT NOT NULL,
   company_id TEXT NOT NULL REFERENCES portal_companies(id) ON DELETE CASCADE,
   business_unit_ids TEXT[] NOT NULL DEFAULT '{}',
+  icon TEXT NOT NULL DEFAULT '',
   workspace_id TEXT NOT NULL DEFAULT '',
   power_bi_report_id TEXT NOT NULL DEFAULT '',
   public_embed_url TEXT NOT NULL DEFAULT '',

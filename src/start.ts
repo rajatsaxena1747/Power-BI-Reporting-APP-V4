@@ -13,6 +13,14 @@ const errorMiddleware = createMiddleware().server(async ({ next }) => {
     if (error != null && typeof error === "object" && "statusCode" in error) {
       throw error;
     }
+    if (
+      error instanceof Error &&
+      (error.message.startsWith("Server function info not found for ") ||
+        error.message.startsWith("Invalid server function ID: ") ||
+        error.stack?.includes("getServerFnById"))
+    ) {
+      return Response.json({ error: "Server function not found." }, { status: 404 });
+    }
     console.error(error);
     return new Response(renderErrorPage(), {
       status: 500,
@@ -26,6 +34,25 @@ const errorMiddleware = createMiddleware().server(async ({ next }) => {
 // from cross-site requests.
 const csrfMiddleware = createCsrfMiddleware({
   filter: (ctx) => ctx.handlerType === "serverFn",
+  origin: (origin, ctx) => {
+    try {
+      const originUrl = new URL(origin);
+      const reqUrl = new URL(ctx.request.url);
+      if (originUrl.origin === reqUrl.origin) return true;
+      const forwardedHost = ctx.request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+      const host = forwardedHost || ctx.request.headers.get("host")?.split(",")[0]?.trim();
+      const forwardedProto = ctx.request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+      if (!host) return false;
+      const expectedProto = forwardedProto
+        ? `${forwardedProto.replace(/:$/, "")}:`
+        : reqUrl.protocol;
+      return (
+        originUrl.host.toLowerCase() === host.toLowerCase() && originUrl.protocol === expectedProto
+      );
+    } catch {
+      return false;
+    }
+  },
 });
 
 // requestMiddleware runs on every request; functionMiddleware only on server functions, where

@@ -90,6 +90,34 @@ export interface Category {
   id: string;
   name: string;
 }
+export const REPORT_ICON_IDS = [
+  "bar-chart",
+  "line-chart",
+  "pie-chart",
+  "trending-up",
+  "activity",
+  "gauge",
+  "file-bar-chart",
+  "file-spreadsheet",
+  "table",
+  "database",
+  "boxes",
+  "shopping-cart",
+  "landmark",
+  "wallet",
+  "factory",
+  "shield-check",
+  "truck",
+  "briefcase",
+  "users",
+  "target",
+  "calendar",
+  "globe",
+  "layers",
+  "package",
+] as const;
+export type ReportIconId = (typeof REPORT_ICON_IDS)[number];
+
 export interface Report {
   id: string;
   name: string;
@@ -97,6 +125,8 @@ export interface Report {
   categoryId: string;
   companyId: string;
   businessUnitIds: string[];
+  /** Optional custom icon ID from REPORT_ICON_IDS. Empty uses the category default icon. */
+  icon?: string | undefined;
   /** Power BI workspace (group) ID. Empty until the report is connected. */
   workspaceId: string;
   /** Power BI report ID. Empty until the report is connected. */

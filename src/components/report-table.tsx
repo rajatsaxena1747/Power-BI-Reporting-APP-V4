@@ -12,7 +12,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { categoryIcon } from "@/lib/category-icons";
+import { reportIcon } from "@/lib/category-icons";
 import type { Report } from "@/lib/portal-data";
 import { cn } from "@/lib/utils";
 
@@ -39,7 +39,7 @@ export function ReportTable({ reports }: { reports: Report[] }) {
         </TableHeader>
         <TableBody>
           {reports.map((r) => {
-            const Icon = categoryIcon(r.categoryId);
+            const Icon = reportIcon(r);
             const favourite = p.favouriteIds.includes(r.id);
             return (
               <TableRow key={r.id} data-testid="report-row">

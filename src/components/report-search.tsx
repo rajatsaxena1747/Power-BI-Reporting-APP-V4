@@ -13,7 +13,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { categoryIcon } from "@/lib/category-icons";
+import { reportIcon } from "@/lib/category-icons";
 
 /** Header quick search: jump straight to any report the current role may open. */
 export function ReportSearch() {
@@ -58,11 +58,11 @@ export function ReportSearch() {
         <CommandInput placeholder="Type a report name…" />
         <CommandList>
           <CommandEmpty>No reports found.</CommandEmpty>
-          {groups.map((c) => {
-            const Icon = categoryIcon(c.id);
-            return (
-              <CommandGroup key={c.id} heading={c.name}>
-                {c.reports.map((r) => (
+          {groups.map((c) => (
+            <CommandGroup key={c.id} heading={c.name}>
+              {c.reports.map((r) => {
+                const Icon = reportIcon(r);
+                return (
                   <CommandItem
                     key={r.id}
                     value={`${r.name} ${r.id}`}
@@ -78,10 +78,10 @@ export function ReportSearch() {
                       {p.companyName(r.companyId)}
                     </span>
                   </CommandItem>
-                ))}
-              </CommandGroup>
-            );
-          })}
+                );
+              })}
+            </CommandGroup>
+          ))}
         </CommandList>
       </CommandDialog>
     </>

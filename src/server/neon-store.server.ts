@@ -102,6 +102,7 @@ async function runSchemaAndSeed(): Promise<void> {
       category_id TEXT NOT NULL,
       company_id TEXT NOT NULL REFERENCES portal_companies(id) ON DELETE CASCADE,
       business_unit_ids TEXT[] NOT NULL DEFAULT '{}',
+      icon TEXT NOT NULL DEFAULT '',
       workspace_id TEXT NOT NULL DEFAULT '',
       power_bi_report_id TEXT NOT NULL DEFAULT '',
       public_embed_url TEXT NOT NULL DEFAULT '',
@@ -109,6 +110,10 @@ async function runSchemaAndSeed(): Promise<void> {
       visible_roles TEXT[] NOT NULL DEFAULT '{}',
       added_at TEXT NOT NULL
     )
+  `;
+  await sql`
+    ALTER TABLE portal_reports
+      ADD COLUMN IF NOT EXISTS icon TEXT NOT NULL DEFAULT ''
   `;
   await sql`
     CREATE INDEX IF NOT EXISTS idx_portal_reports_company_id
@@ -184,13 +189,13 @@ async function runSchemaAndSeed(): Promise<void> {
       await sql`
         INSERT INTO portal_reports (
           id, name, description, category_id, company_id, business_unit_ids,
-          workspace_id, power_bi_report_id, public_embed_url, active, visible_roles, added_at
+          icon, workspace_id, power_bi_report_id, public_embed_url, active, visible_roles, added_at
         )
         VALUES (
           ${report.id}, ${report.name}, ${report.description}, ${report.categoryId},
-          ${report.companyId}, ${report.businessUnitIds}, ${report.workspaceId},
-          ${report.powerBiReportId}, ${report.publicEmbedUrl}, ${report.active},
-          ${report.visibleRoles}, ${report.addedAt}
+          ${report.companyId}, ${report.businessUnitIds}, ${report.icon ?? ""},
+          ${report.workspaceId}, ${report.powerBiReportId}, ${report.publicEmbedUrl},
+          ${report.active}, ${report.visibleRoles}, ${report.addedAt}
         )
         ON CONFLICT (id) DO NOTHING
       `;
@@ -241,6 +246,7 @@ function mapReport(row: Record<string, unknown>): Report {
     businessUnitIds: Array.isArray(row["business_unit_ids"])
       ? row["business_unit_ids"].map(String)
       : [],
+    icon: String(row["icon"] ?? ""),
     workspaceId: String(row["workspace_id"] ?? ""),
     powerBiReportId: String(row["power_bi_report_id"] ?? ""),
     publicEmbedUrl: String(row["public_embed_url"] ?? ""),
@@ -290,7 +296,7 @@ export async function neonLoadSnapshot(): Promise<NeonPortalSnapshot> {
         sql`SELECT id, company_id, name FROM portal_business_units ORDER BY name ASC`,
         sql`
           SELECT id, name, description, category_id, company_id, business_unit_ids,
-                 workspace_id, power_bi_report_id, public_embed_url, active, visible_roles, added_at
+                 icon, workspace_id, power_bi_report_id, public_embed_url, active, visible_roles, added_at
           FROM portal_reports
           ORDER BY added_at ASC, name ASC
         `,
@@ -455,13 +461,13 @@ export async function neonUpsertReport(report: Report): Promise<void> {
     await sql`
       INSERT INTO portal_reports (
         id, name, description, category_id, company_id, business_unit_ids,
-        workspace_id, power_bi_report_id, public_embed_url, active, visible_roles, added_at
+        icon, workspace_id, power_bi_report_id, public_embed_url, active, visible_roles, added_at
       )
       VALUES (
         ${report.id}, ${report.name}, ${report.description}, ${report.categoryId},
-        ${report.companyId}, ${report.businessUnitIds}, ${report.workspaceId},
-        ${report.powerBiReportId}, ${report.publicEmbedUrl}, ${report.active},
-        ${report.visibleRoles}, ${report.addedAt}
+        ${report.companyId}, ${report.businessUnitIds}, ${report.icon ?? ""},
+        ${report.workspaceId}, ${report.powerBiReportId}, ${report.publicEmbedUrl},
+        ${report.active}, ${report.visibleRoles}, ${report.addedAt}
       )
       ON CONFLICT (id) DO UPDATE SET
         name = EXCLUDED.name,
@@ -469,6 +475,7 @@ export async function neonUpsertReport(report: Report): Promise<void> {
         category_id = EXCLUDED.category_id,
         company_id = EXCLUDED.company_id,
         business_unit_ids = EXCLUDED.business_unit_ids,
+        icon = EXCLUDED.icon,
         workspace_id = EXCLUDED.workspace_id,
         power_bi_report_id = EXCLUDED.power_bi_report_id,
         public_embed_url = EXCLUDED.public_embed_url,

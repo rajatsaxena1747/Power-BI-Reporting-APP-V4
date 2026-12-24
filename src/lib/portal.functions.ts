@@ -242,6 +242,7 @@ export const adminSaveReportFn = createServerFn({ method: "POST" })
       categoryId: z.string().trim().min(1),
       companyId: z.string().trim().min(1),
       businessUnitIds: z.array(z.string().trim().min(1)),
+      icon: z.string().trim().max(40).default(""),
       workspaceId: z.string().trim().max(64),
       powerBiReportId: z.string().trim().max(64),
       publicEmbedUrl: z.string().trim().max(2000),

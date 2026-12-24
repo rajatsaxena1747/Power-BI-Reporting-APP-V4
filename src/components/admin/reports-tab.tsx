@@ -33,7 +33,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { REPORT_ICON_OPTIONS, reportIcon } from "@/lib/category-icons";
 import { parsePublicEmbedUrl, ROLES, type Report } from "@/lib/portal-data";
+import { cn } from "@/lib/utils";
 
 export function ReportsTab() {
   const p = usePortal();
@@ -47,6 +49,7 @@ export function ReportsTab() {
       categoryId: p.categories[0]?.id ?? "",
       companyId: p.selectedCompanyId,
       businessUnitIds: [],
+      icon: "",
       workspaceId: "",
       powerBiReportId: "",
       publicEmbedUrl: "",
@@ -80,72 +83,84 @@ export function ReportsTab() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {p.reports.map((r) => (
-              <TableRow key={r.id}>
-                <TableCell className="font-medium">{r.name}</TableCell>
-                <TableCell>{p.categoryName(r.categoryId)}</TableCell>
-                <TableCell>{p.companyName(r.companyId)}</TableCell>
-                <TableCell>
-                  {r.businessUnitIds.map((id) => p.businessUnitName(id)).join(", ") || "—"}
-                </TableCell>
-                <TableCell>
-                  <Badge
-                    variant={
-                      r.workspaceId && r.powerBiReportId
-                        ? "default"
+            {p.reports.map((r) => {
+              const Icon = reportIcon(r);
+              return (
+                <TableRow key={r.id}>
+                  <TableCell className="font-medium">
+                    <span className="inline-flex items-center gap-2">
+                      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-accent text-accent-foreground">
+                        <Icon className="size-3.5" />
+                      </span>
+                      {r.name}
+                    </span>
+                  </TableCell>
+                  <TableCell>{p.categoryName(r.categoryId)}</TableCell>
+                  <TableCell>{p.companyName(r.companyId)}</TableCell>
+                  <TableCell>
+                    {r.businessUnitIds.map((id) => p.businessUnitName(id)).join(", ") || "—"}
+                  </TableCell>
+                  <TableCell>
+                    <Badge
+                      variant={
+                        r.workspaceId && r.powerBiReportId
+                          ? "default"
+                          : r.publicEmbedUrl
+                            ? "secondary"
+                            : "outline"
+                      }
+                      className="font-normal"
+                    >
+                      {r.workspaceId && r.powerBiReportId
+                        ? "IDs set"
                         : r.publicEmbedUrl
-                          ? "secondary"
-                          : "outline"
-                    }
-                    className="font-normal"
-                  >
-                    {r.workspaceId && r.powerBiReportId
-                      ? "IDs set"
-                      : r.publicEmbedUrl
-                        ? "Public link"
-                        : "Not configured"}
-                  </Badge>
-                </TableCell>
-                <TableCell>
-                  <Switch
-                    checked={r.active}
-                    aria-label={`${r.name} active`}
-                    onCheckedChange={(active) => {
-                      void p.saveReport({ ...r, active }).catch((err) => {
-                        toast.error(err instanceof Error ? err.message : "Could not update report");
-                      });
-                    }}
-                  />
-                </TableCell>
-                <TableCell className="text-right">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Edit ${r.name}`}
-                    onClick={() => setEditing(r)}
-                  >
-                    <Pencil className="size-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Delete ${r.name}`}
-                    onClick={() => {
-                      void p
-                        .deleteReport(r.id)
-                        .then(() => toast.success(`${r.name} deleted`))
-                        .catch((err) => {
+                          ? "Public link"
+                          : "Not configured"}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    <Switch
+                      checked={r.active}
+                      aria-label={`${r.name} active`}
+                      onCheckedChange={(active) => {
+                        void p.saveReport({ ...r, active }).catch((err) => {
                           toast.error(
-                            err instanceof Error ? err.message : "Could not delete report",
+                            err instanceof Error ? err.message : "Could not update report",
                           );
                         });
-                    }}
-                  >
-                    <Trash2 className="size-4 text-destructive" />
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
+                      }}
+                    />
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Edit ${r.name}`}
+                      onClick={() => setEditing(r)}
+                    >
+                      <Pencil className="size-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Delete ${r.name}`}
+                      onClick={() => {
+                        void p
+                          .deleteReport(r.id)
+                          .then(() => toast.success(`${r.name} deleted`))
+                          .catch((err) => {
+                            toast.error(
+                              err instanceof Error ? err.message : "Could not delete report",
+                            );
+                          });
+                      }}
+                    >
+                      <Trash2 className="size-4 text-destructive" />
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       </div>
@@ -183,6 +198,7 @@ function ReportDialog({ initial, onClose }: { initial: Report; onClose: () => vo
         ...form,
         name,
         description: form.description.trim(),
+        icon: form.icon?.trim() ?? "",
         workspaceId: form.workspaceId.trim(),
         powerBiReportId: form.powerBiReportId.trim(),
         publicEmbedUrl,
@@ -263,6 +279,61 @@ function ReportDialog({ initial, onClose }: { initial: Report; onClose: () => vo
               </Select>
             </div>
           </div>
+          <fieldset className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <legend className="text-sm font-medium leading-none text-foreground">Icon</legend>
+              <button
+                type="button"
+                aria-pressed={!form.icon}
+                onClick={() => set({ icon: "" })}
+                className={cn(
+                  "text-xs font-medium transition-colors",
+                  !form.icon
+                    ? "text-primary"
+                    : "text-muted-foreground hover:text-foreground hover:underline",
+                )}
+              >
+                {!form.icon ? "Using category default" : "Reset to category default"}
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/20 p-3">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-accent text-accent-foreground">
+                {(() => {
+                  const PreviewIcon = reportIcon(form);
+                  return <PreviewIcon className="size-5" />;
+                })()}
+              </div>
+              <div
+                className="grid flex-1 grid-cols-6 gap-1.5 sm:grid-cols-8"
+                role="group"
+                aria-label="Choose report icon"
+              >
+                {REPORT_ICON_OPTIONS.map((opt) => {
+                  const OptionIcon = opt.icon;
+                  const selected = form.icon === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      title={opt.label}
+                      aria-label={opt.label}
+                      aria-pressed={selected}
+                      disabled={submitting}
+                      onClick={() => set({ icon: opt.id })}
+                      className={cn(
+                        "flex size-9 items-center justify-center rounded-md border transition-colors focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring",
+                        selected
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-transparent bg-background text-muted-foreground hover:border-border hover:text-foreground",
+                      )}
+                    >
+                      <OptionIcon className="size-4" />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </fieldset>
           <CheckList
             legend="Business units"
             options={units.map((b) => ({ value: b.id, label: b.name }))}

@@ -28,6 +28,7 @@ import {
   INITIAL_COMPANIES,
   INITIAL_REPORTS,
   REPORT_ACTIVITY_RANGES,
+  REPORT_ICON_IDS,
   ROLES,
   canAccessReport,
   isSuperAdminRole,
@@ -845,6 +846,8 @@ export async function adminDeleteUser(
   }
 }
 
+const ALLOWED_REPORT_ICONS = new Set<string>(REPORT_ICON_IDS);
+
 const reportInputSchema = z.object({
   id: z.string().trim().min(1),
   name: z.string().trim().min(1).max(100),
@@ -852,6 +855,7 @@ const reportInputSchema = z.object({
   categoryId: z.string().trim().min(1),
   companyId: z.string().trim().min(1),
   businessUnitIds: z.array(z.string().trim().min(1)),
+  icon: z.string().trim().max(40).default(""),
   workspaceId: z.string().trim().max(64),
   powerBiReportId: z.string().trim().max(64),
   publicEmbedUrl: z.string().trim().max(2000),
@@ -876,6 +880,10 @@ export async function adminSaveReport(
     );
   }
 
+  if (parsed.icon && !ALLOWED_REPORT_ICONS.has(parsed.icon)) {
+    throw new PortalAuthError("Invalid report icon.", 400, "INVALID_ICON");
+  }
+
   const sanitizedPublicUrl = parsed.publicEmbedUrl
     ? parsePublicEmbedUrl(parsed.publicEmbedUrl)
     : "";
@@ -885,6 +893,7 @@ export async function adminSaveReport(
 
   const nextReport: Report = {
     ...parsed,
+    icon: parsed.icon,
     publicEmbedUrl: sanitizedPublicUrl,
   };
 
