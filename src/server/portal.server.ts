@@ -40,6 +40,7 @@ import {
   REPORT_ICON_IDS,
   ROLES,
   canAccessReport,
+  isGuid,
   isSuperAdminRole,
   backfillMissingReportViewEvents,
   incrementReportViewCounter,
@@ -990,6 +991,13 @@ export async function adminSaveReport(
     : "";
   if (parsed.publicEmbedUrl && !sanitizedPublicUrl) {
     throw new PortalAuthError("Invalid Power BI public embed URL.", 400, "INVALID_EMBED_URL");
+  }
+
+  if (parsed.workspaceId && !isGuid(parsed.workspaceId)) {
+    throw new PortalAuthError("Power BI Workspace ID must be a valid GUID.", 400, "INVALID_GUID");
+  }
+  if (parsed.powerBiReportId && !isGuid(parsed.powerBiReportId)) {
+    throw new PortalAuthError("Power BI Report ID must be a valid GUID.", 400, "INVALID_GUID");
   }
 
   const nextReport: Report = {

@@ -24,6 +24,7 @@ import {
   type Company,
   type PortalContextPayload,
   type PortalUser,
+  type PowerBiEmbedConfig,
   type ReportActivityRange,
   type Report,
   type ReportViewAuditEntry,
@@ -42,6 +43,7 @@ import {
   claimInitialSuperAdminFn,
   getBootstrapStatusFn,
   getMyPortalContextFn,
+  getPowerBiEmbedConfigFn,
   getReportViewAuditFn,
   recordReportViewFn,
   saveOwnPreferencesFn,
@@ -109,6 +111,9 @@ interface PortalContextValue {
   verifyReportAccess: (
     reportId: string,
   ) => Promise<{ authorized: boolean; report?: Report; error?: string }>;
+  getPowerBiEmbedConfig: (
+    reportId: string,
+  ) => Promise<{ ok: true; data: PowerBiEmbedConfig } | { ok: false; error: string; code: string }>;
   recordReportView: (reportId: string, viewId: string) => Promise<void>;
   getReportViewAudit: (range: ReportActivityRange) => Promise<ReportViewAuditEntry[]>;
   selectCompany: (id: string) => void;
@@ -543,6 +548,26 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     [callWithAuth],
   );
 
+  const getPowerBiEmbedConfig = useCallback(
+    async (
+      reportId: string,
+    ): Promise<
+      { ok: true; data: PowerBiEmbedConfig } | { ok: false; error: string; code: string }
+    > => {
+      const res = await callWithAuth((token) =>
+        getPowerBiEmbedConfigFn({
+          headers: { Authorization: `Bearer ${token}` },
+          data: { reportId },
+        }),
+      );
+      if (!res.ok) {
+        return { ok: false, error: res.error, code: res.code };
+      }
+      return { ok: true, data: res.data };
+    },
+    [callWithAuth],
+  );
+
   const recordReportView = useCallback(
     async (reportId: string, viewId: string) => {
       const res = await callWithAuth((token) =>
@@ -746,6 +771,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       changeOwnPassword,
       refreshPortalContext,
       verifyReportAccess,
+      getPowerBiEmbedConfig,
       recordReportView,
       getReportViewAudit,
       selectCompany,
@@ -780,6 +806,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     changeOwnPassword,
     refreshPortalContext,
     verifyReportAccess,
+    getPowerBiEmbedConfig,
     recordReportView,
     getReportViewAudit,
     selectCompany,

@@ -15,6 +15,7 @@ import {
   type Company,
   type PortalContextPayload,
   type PortalUser,
+  type PowerBiEmbedConfig,
   type Report,
   type ReportViewAuditEntry,
   type UserPreferences,
@@ -104,6 +105,19 @@ export const verifyReportAccessFn = createServerFn({ method: "POST" })
       return { ok: true, data: result } as ServerResult<typeof result>;
     } catch (err) {
       return toErrorResult<{ authorized: boolean; report?: Report }>(err);
+    }
+  });
+
+export const getPowerBiEmbedConfigFn = createServerFn({ method: "POST" })
+  .validator(z.object({ reportId: z.string().trim().min(1) }))
+  .handler(async ({ data }) => {
+    try {
+      const authHeader = getRequestHeader("authorization");
+      const { getPowerBiEmbedConfig } = await import("@/server/powerbi.server");
+      const config = await getPowerBiEmbedConfig(authHeader, data.reportId);
+      return { ok: true, data: config } as ServerResult<PowerBiEmbedConfig>;
+    } catch (err) {
+      return toErrorResult<PowerBiEmbedConfig>(err);
     }
   });
 

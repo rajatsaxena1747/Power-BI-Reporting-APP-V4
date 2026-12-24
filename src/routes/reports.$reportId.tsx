@@ -18,6 +18,11 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import { usePortal } from "@/components/portal-provider";
+import {
+  PowerBiEmbed,
+  type PowerBiEmbedHandle,
+  type PowerBiPageState,
+} from "@/components/powerbi-embed";
 import { PublicEmbed } from "@/components/public-embed";
 import { formatDisplayDate } from "@/lib/format-date";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -53,9 +58,12 @@ function ReportViewer() {
   const { markViewed, recordReportView, verifyReportAccess } = p;
   const localReport = p.accessibleReports.find((r) => r.id === reportId);
   const frameRef = useRef<HTMLDivElement>(null);
+  const pbiRef = useRef<PowerBiEmbedHandle>(null);
   const viewEventRef = useRef<{ reportId: string; viewId: string } | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [pbiReady, setPbiReady] = useState(false);
+  const [pbiPages, setPbiPages] = useState<PowerBiPageState>({ names: [], activeIndex: 0 });
   const [viewLogError, setViewLogError] = useState<string | null>(null);
   const [serverState, setServerState] = useState<{
     checkedId: string;
@@ -165,6 +173,14 @@ function ReportViewer() {
 
   const favourite = p.favouriteIds.includes(report.id);
   const configured = Boolean(report.workspaceId && report.powerBiReportId);
+  const hasPublicUrl = Boolean(report.publicEmbedUrl);
+  const hasEmbed = configured || hasPublicUrl;
+  const canPrevPage = configured && pbiReady && pbiPages.activeIndex > 0;
+  const canNextPage = configured && pbiReady && pbiPages.activeIndex < pbiPages.names.length - 1;
+  const pageLabel =
+    configured && pbiPages.names.length > 0
+      ? `${pbiPages.activeIndex + 1} / ${pbiPages.names.length}`
+      : "Pages";
   const related = p.accessibleReports.filter(
     (r) => r.categoryId === report.categoryId && r.companyId === report.companyId,
   );
@@ -275,18 +291,20 @@ function ReportViewer() {
               variant="ghost"
               size="icon"
               className="size-8"
-              disabled
+              disabled={!canPrevPage}
               aria-label="Previous report page"
+              onClick={() => void pbiRef.current?.goToPage(-1)}
             >
               <ChevronLeft className="size-4" />
             </Button>
-            <span className="px-2 text-xs text-muted-foreground">Pages</span>
+            <span className="px-2 text-xs tabular-nums text-muted-foreground">{pageLabel}</span>
             <Button
               variant="ghost"
               size="icon"
               className="size-8"
-              disabled
+              disabled={!canNextPage}
               aria-label="Next report page"
+              onClick={() => void pbiRef.current?.goToPage(1)}
             >
               <ChevronRight className="size-4" />
             </Button>
@@ -295,8 +313,14 @@ function ReportViewer() {
             variant="outline"
             size="sm"
             className="h-9 shrink-0 whitespace-nowrap md:h-8"
-            disabled={!report.publicEmbedUrl}
-            onClick={() => setReloadKey((k) => k + 1)}
+            disabled={!hasEmbed}
+            onClick={() => {
+              if (configured) {
+                void pbiRef.current?.refresh();
+              } else {
+                setReloadKey((k) => k + 1);
+              }
+            }}
           >
             <RefreshCw className="size-4" />
             Refresh
@@ -331,18 +355,26 @@ function ReportViewer() {
         {report.description ? <span className="basis-full">{report.description}</span> : null}
       </div>
 
-      {/* Phase 4: the Power BI JavaScript SDK mounts the real report into this container. */}
+      {/* The official Power BI JavaScript SDK mounts private reports into this container. */}
       <div
         ref={frameRef}
         data-testid="report-embed"
         className={cn(
           "mt-3 flex h-[calc(100dvh-16rem)] min-h-[380px] rounded-xl border bg-muted/40 sm:mt-4 sm:h-[calc(100dvh-17rem)] sm:min-h-[520px] sm:rounded-lg",
-          report.publicEmbedUrl
-            ? "overflow-hidden bg-background"
-            : "items-center justify-center p-5 sm:p-6",
+          hasEmbed ? "overflow-hidden bg-background" : "items-center justify-center p-5 sm:p-6",
         )}
       >
-        {report.publicEmbedUrl ? (
+        {configured ? (
+          <PowerBiEmbed
+            key={report.id}
+            ref={pbiRef}
+            reportId={report.id}
+            title={report.name}
+            isAdmin={p.isAdmin}
+            onPagesChange={setPbiPages}
+            onReadyChange={setPbiReady}
+          />
+        ) : report.publicEmbedUrl ? (
           <PublicEmbed
             key={`${report.id}-${reloadKey}`}
             title={report.name}

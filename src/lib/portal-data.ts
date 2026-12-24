@@ -448,6 +448,36 @@ export function parsePublicEmbedUrl(input: string): string {
   return ok ? url.toString() : "";
 }
 
+export interface PowerBiEmbedConfig {
+  reportId: string;
+  powerBiReportId: string;
+  embedUrl: string;
+  embedToken: string;
+  tokenType: "Embed";
+  expiration: string;
+}
+
+const GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Returns true when the value is a valid RFC 4122 / Microsoft GUID. */
+export function isGuid(value: string): boolean {
+  return GUID_PATTERN.test(value.trim());
+}
+
+/** Validates that a Power BI embed URL returned by Microsoft belongs to https://app.powerbi.com. */
+export function isValidPowerBiEmbedUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return (
+      url.protocol === "https:" &&
+      (url.hostname === "app.powerbi.com" || url.hostname.endsWith(".powerbi.com")) &&
+      url.pathname.startsWith("/reportEmbed")
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function toggleIn<T>(list: T[], value: T): T[] {
   return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
 }

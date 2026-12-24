@@ -34,7 +34,7 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { REPORT_ICON_OPTIONS, reportIcon } from "@/lib/category-icons";
-import { parsePublicEmbedUrl, ROLES, type Report } from "@/lib/portal-data";
+import { isGuid, parsePublicEmbedUrl, ROLES, type Report } from "@/lib/portal-data";
 import { cn } from "@/lib/utils";
 
 export function ReportsTab() {
@@ -263,6 +263,16 @@ function ReportDialog({ initial, onClose }: { initial: Report; onClose: () => vo
       toast.error("That is not a Power BI embed link. Paste the link or embed code from Power BI.");
       return;
     }
+    const workspaceId = form.workspaceId.trim();
+    const powerBiReportId = form.powerBiReportId.trim();
+    if (workspaceId && !isGuid(workspaceId)) {
+      toast.error("Power BI Workspace ID must be a valid GUID.");
+      return;
+    }
+    if (powerBiReportId && !isGuid(powerBiReportId)) {
+      toast.error("Power BI Report ID must be a valid GUID.");
+      return;
+    }
     setSubmitting(true);
     try {
       await p.saveReport({
@@ -270,8 +280,8 @@ function ReportDialog({ initial, onClose }: { initial: Report; onClose: () => vo
         name,
         description: form.description.trim(),
         icon: form.icon?.trim() ?? "",
-        workspaceId: form.workspaceId.trim(),
-        powerBiReportId: form.powerBiReportId.trim(),
+        workspaceId,
+        powerBiReportId,
         publicEmbedUrl,
         id: isNew ? crypto.randomUUID() : form.id,
         addedAt: isNew ? new Date().toISOString().slice(0, 10) : form.addedAt,
