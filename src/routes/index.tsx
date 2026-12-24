@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 
 import { EmptyState } from "@/components/page-header";
 import { usePortal } from "@/components/portal-provider";
+import { PWAInstallBanner } from "@/components/pwa-install";
 import { ReportGrid } from "@/components/report-card";
 import { Button } from "@/components/ui/button";
 import { pageHead } from "@/lib/head";
@@ -99,6 +100,7 @@ function Home() {
 
   return (
     <div>
+      <PWAInstallBanner />
       <div className="rounded-xl border bg-card p-4 shadow-(--shadow-card) sm:p-6">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:flex-wrap sm:items-center">
           <div className="min-w-0">

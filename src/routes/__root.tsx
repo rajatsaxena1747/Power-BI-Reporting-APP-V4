@@ -17,6 +17,7 @@ import { AppHeader } from "@/components/app-header";
 import { AppSidebar } from "@/components/app-sidebar";
 import { MobileBottomNav } from "@/components/mobile-bottom-nav";
 import { PortalProvider, usePortal } from "@/components/portal-provider";
+import { OfflineIndicator, ServiceWorkerRegistrar } from "@/components/pwa-install";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { sanitizeRedirectPath } from "@/lib/portal-data";
@@ -99,6 +100,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           "Centralised portal for secure access to Power BI reports by company and business unit.",
       },
       { name: "theme-color", content: "#E41E2B" },
+      { name: "mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-status-bar-style", content: "default" },
+      { name: "apple-mobile-web-app-title", content: "Reports" },
+      { name: "format-detection", content: "telephone=no" },
       { property: "og:title", content: "Enterprise Reporting Portal" },
       {
         property: "og:description",
@@ -208,7 +214,9 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <PortalProvider>
+        <ServiceWorkerRegistrar />
         <PortalShell />
+        <OfflineIndicator />
         <Toaster position="top-right" />
       </PortalProvider>
     </QueryClientProvider>

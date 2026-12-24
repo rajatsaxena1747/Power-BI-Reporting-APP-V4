@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import { usePortal } from "@/components/portal-provider";
+import { PWAInstallSidebarItem } from "@/components/pwa-install";
 import {
   Sidebar,
   SidebarContent,
@@ -133,6 +134,9 @@ export function AppSidebar() {
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 ))}
+              <SidebarMenuItem>
+                <PWAInstallSidebarItem collapsed={collapsed} onDone={close} />
+              </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

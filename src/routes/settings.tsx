@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
 import { usePortal } from "@/components/portal-provider";
+import { PWAInstallSettingsCard } from "@/components/pwa-install";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -182,6 +183,8 @@ function SettingsPage() {
           </div>
         ) : null}
       </section>
+
+      <PWAInstallSettingsCard />
 
       <section className="mt-4 rounded-xl border bg-card p-4 shadow-(--shadow-card) sm:p-5">
         <h2 className="text-base font-semibold text-foreground">Change password</h2>
