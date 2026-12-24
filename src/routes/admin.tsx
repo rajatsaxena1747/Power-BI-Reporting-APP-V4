@@ -5,6 +5,7 @@ import { z } from "zod";
 import { ReportsTab } from "@/components/admin/reports-tab";
 import { ReportActivityTab } from "@/components/admin/report-activity-tab";
 import { StructureTab } from "@/components/admin/structure-tab";
+import { UserReportsTab } from "@/components/admin/user-reports-tab";
 import { UsersTab } from "@/components/admin/users-tab";
 import { PageHeader } from "@/components/page-header";
 import { usePortal } from "@/components/portal-provider";
@@ -12,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { pageHead } from "@/lib/head";
 
-const TABS = ["reports", "users", "structure", "activity"];
+const TABS = ["reports", "users", "assignments", "structure", "activity"];
 
 export const Route = createFileRoute("/admin")({
   validateSearch: z.object({ tab: z.string().optional() }),
@@ -65,6 +66,12 @@ function AdminPage() {
             Users &amp; Roles
           </TabsTrigger>
           <TabsTrigger
+            value="assignments"
+            className="min-h-[38px] shrink-0 whitespace-nowrap px-3.5 sm:min-h-[32px] sm:px-3"
+          >
+            User Reports
+          </TabsTrigger>
+          <TabsTrigger
             value="structure"
             className="min-h-[38px] shrink-0 whitespace-nowrap px-3.5 sm:min-h-[32px] sm:px-3"
           >
@@ -82,6 +89,9 @@ function AdminPage() {
         </TabsContent>
         <TabsContent value="users" className="mt-4">
           <UsersTab />
+        </TabsContent>
+        <TabsContent value="assignments" className="mt-4">
+          <UserReportsTab />
         </TabsContent>
         <TabsContent value="structure" className="mt-4">
           <StructureTab />
