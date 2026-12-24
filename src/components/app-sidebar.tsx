@@ -9,7 +9,6 @@ import {
   Settings,
   ShieldCheck,
   Star,
-  TrendingUp,
 } from "lucide-react";
 
 import { usePortal } from "@/components/portal-provider";
@@ -36,7 +35,6 @@ const browse = [
   { title: "Companies", to: "/companies", icon: Building2 },
   { title: "Business Units", to: "/business-units", icon: Network },
   { title: "All Reports", to: "/reports", icon: FileBarChart },
-  { title: "Sales Dashboard", to: "/sales-dashboard", icon: TrendingUp },
   { title: "Favourites", to: "/favourites", icon: Star },
   { title: "Recently Viewed", to: "/recent", icon: Clock },
 ] as const;

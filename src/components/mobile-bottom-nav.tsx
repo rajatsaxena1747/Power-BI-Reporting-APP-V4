@@ -4,7 +4,7 @@ import { Clock, FileBarChart, Home, Menu, Star } from "lucide-react";
 import { useSidebar } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 
-const MORE_PREFIXES = ["/companies", "/business-units", "/sales-dashboard", "/admin", "/settings"];
+const MORE_PREFIXES = ["/companies", "/business-units", "/admin", "/settings"];
 
 /**
  * Fixed bottom tab bar for smartphone viewports (`< md`).
