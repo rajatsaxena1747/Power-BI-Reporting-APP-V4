@@ -1,5 +1,4 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { format, parseISO } from "date-fns";
 import {
   ArrowLeft,
   Building2,
@@ -20,6 +19,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { usePortal } from "@/components/portal-provider";
 import { PublicEmbed } from "@/components/public-embed";
+import { formatDisplayDate } from "@/lib/format-date";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   Breadcrumb,
@@ -326,7 +326,7 @@ function ReportViewer() {
         </span>
         <span className="inline-flex items-center gap-1 tabular-nums">
           <CalendarDays className="size-3.5" />
-          Added {format(parseISO(report.addedAt), "d MMM yyyy")}
+          Added {formatDisplayDate(report.addedAt)}
         </span>
         {report.description ? <span className="basis-full">{report.description}</span> : null}
       </div>

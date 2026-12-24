@@ -127,6 +127,24 @@ interface PortalContextValue {
 
 const PortalContext = createContext<PortalContextValue | null>(null);
 
+const TOKEN_REFRESH_BUFFER_MS = 60_000;
+const PREFS_SAVE_DEBOUNCE_MS = 300;
+const CATEGORY_NAME_MAP = new Map(CATEGORIES.map((c) => [c.id, c.name]));
+
+function readJwtExpMs(token: string): number | null {
+  const parts = token.split(".");
+  const payloadPart = parts[1];
+  if (!payloadPart) return null;
+  try {
+    const normalized = payloadPart.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+    const parsed = JSON.parse(atob(padded)) as { exp?: unknown };
+    return typeof parsed.exp === "number" && Number.isFinite(parsed.exp) ? parsed.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
 async function getNeonSessionToken(): Promise<string> {
   const { data, error } = await getNeonAuthClient().token();
   if (error) throw new Error(error.message ?? "Could not retrieve your Neon Auth token.");
@@ -160,12 +178,27 @@ export function PortalProvider({ children }: { children: ReactNode }) {
 
   // Access token is kept strictly in React memory (never persisted in localStorage/sessionStorage).
   const accessTokenRef = useRef<string | null>(null);
+  const accessTokenExpMsRef = useRef<number | null>(null);
   const loadedUserIdRef = useRef<string | null>(null);
   const prefsReadyRef = useRef(false);
+  const prefsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const setCachedToken = useCallback((token: string | null) => {
+    accessTokenRef.current = token;
+    accessTokenExpMsRef.current = token ? readJwtExpMs(token) : null;
+  }, []);
+
+  const clearPendingPrefsSave = useCallback(() => {
+    if (prefsTimerRef.current !== null) {
+      clearTimeout(prefsTimerRef.current);
+      prefsTimerRef.current = null;
+    }
+  }, []);
 
   const resetPortalState = useCallback(
     (nextStatus: AuthStatus, message: string | null = null) => {
-      accessTokenRef.current = null;
+      clearPendingPrefsSave();
+      setCachedToken(null);
       loadedUserIdRef.current = null;
       prefsReadyRef.current = false;
       queryClient.clear();
@@ -181,7 +214,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       setDeniedMessage(message);
       setAuthStatus(nextStatus);
     },
-    [queryClient],
+    [clearPendingPrefsSave, queryClient, setCachedToken],
   );
 
   const applyAuthenticatedContext = useCallback(
@@ -232,6 +265,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       const nextFavourites = (prefs?.favouriteIds ?? []).filter((id) => validReportIds.has(id));
       const nextRecent = (prefs?.recentIds ?? []).filter((id) => validReportIds.has(id));
 
+      clearPendingPrefsSave();
       prefsReadyRef.current = false;
       setNeedsInitialSetup(false);
       setCurrentUser(user);
@@ -250,20 +284,47 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       });
       return user;
     },
-    [queryClient, resetPortalState],
+    [clearPendingPrefsSave, queryClient, resetPortalState],
   );
 
   useEffect(() => {
     let mounted = true;
     const init = async () => {
       try {
-        const bootstrap = await getBootstrapStatusFn();
+        const buildTimeAuthUrl = (import.meta.env.VITE_NEON_AUTH_URL ?? "")
+          .trim()
+          .replace(/\/+$/, "");
+
+        let bootstrap: Awaited<ReturnType<typeof getBootstrapStatusFn>>;
+        let session: Awaited<ReturnType<ReturnType<typeof getNeonAuthClient>["getSession"]>>;
+
+        if (buildTimeAuthUrl) {
+          // Run bootstrap status and session check concurrently when auth URL is known at build time.
+          [bootstrap, session] = await Promise.all([
+            getBootstrapStatusFn(),
+            getNeonAuthClient().getSession(),
+          ]);
+        } else {
+          bootstrap = await getBootstrapStatusFn();
+          if (!bootstrap.ok) throw new Error(bootstrap.error);
+          if (!mounted) return;
+          configureNeonAuthUrl(bootstrap.data.neonAuthUrl);
+          session = await getNeonAuthClient().getSession();
+        }
+
         if (!bootstrap.ok) throw new Error(bootstrap.error);
         if (!mounted) return;
-        configureNeonAuthUrl(bootstrap.data.neonAuthUrl);
+
+        const runtimeAuthUrl = bootstrap.data.neonAuthUrl.trim().replace(/\/+$/, "");
+        if (buildTimeAuthUrl && runtimeAuthUrl !== buildTimeAuthUrl) {
+          configureNeonAuthUrl(runtimeAuthUrl);
+          session = await getNeonAuthClient().getSession();
+        } else {
+          configureNeonAuthUrl(runtimeAuthUrl);
+        }
+
         setNeedsInitialSetup(bootstrap.data.needsInitialSetup);
 
-        const session = await getNeonAuthClient().getSession();
         if (session.error) throw new Error(session.error.message);
         if (!mounted) return;
         if (!session.data?.session || !session.data.user?.emailVerified) {
@@ -276,7 +337,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
         }
         const token = await getNeonSessionToken();
         if (!mounted) return;
-        accessTokenRef.current = token;
+        setCachedToken(token);
         const context = await getMyPortalContextFn({
           headers: { Authorization: `Bearer ${token}` },
         });
@@ -302,22 +363,64 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     return () => {
       mounted = false;
     };
-  }, [applyAuthenticatedContext, resetPortalState]);
+  }, [applyAuthenticatedContext, resetPortalState, setCachedToken]);
 
-  const ensureAccessToken = useCallback(async (): Promise<string> => {
-    const token = await getNeonSessionToken();
-    accessTokenRef.current = token;
-    return token;
-  }, []);
+  const ensureAccessToken = useCallback(
+    async (forceRefresh = false): Promise<string> => {
+      const cached = accessTokenRef.current;
+      const expMs = accessTokenExpMsRef.current;
+      if (
+        !forceRefresh &&
+        cached &&
+        (expMs === null || expMs - Date.now() > TOKEN_REFRESH_BUFFER_MS)
+      ) {
+        return cached;
+      }
+      const token = await getNeonSessionToken();
+      setCachedToken(token);
+      return token;
+    },
+    [setCachedToken],
+  );
 
-  const persistPrefs = useCallback((prefs: UserPreferences) => {
-    const token = accessTokenRef.current;
-    if (!token || !prefsReadyRef.current) return;
-    void saveOwnPreferencesFn({
-      headers: { Authorization: `Bearer ${token}` },
-      data: prefs,
-    });
-  }, []);
+  const callWithAuth = useCallback(
+    async <T extends { ok: boolean; statusCode?: number }>(
+      invoke: (token: string) => Promise<T>,
+    ): Promise<T> => {
+      const token = await ensureAccessToken(false);
+      const res = await invoke(token);
+      if (!res.ok && res.statusCode === 401) {
+        const refreshed = await ensureAccessToken(true);
+        return invoke(refreshed);
+      }
+      return res;
+    },
+    [ensureAccessToken],
+  );
+
+  const persistPrefs = useCallback(
+    (prefs: UserPreferences) => {
+      if (!prefsReadyRef.current) return;
+      clearPendingPrefsSave();
+      prefsTimerRef.current = setTimeout(() => {
+        prefsTimerRef.current = null;
+        if (!prefsReadyRef.current) return;
+        void callWithAuth((token) =>
+          saveOwnPreferencesFn({
+            headers: { Authorization: `Bearer ${token}` },
+            data: prefs,
+          }),
+        );
+      }, PREFS_SAVE_DEBOUNCE_MS);
+    },
+    [callWithAuth, clearPendingPrefsSave],
+  );
+
+  useEffect(() => {
+    return () => {
+      clearPendingPrefsSave();
+    };
+  }, [clearPendingPrefsSave]);
 
   useEffect(() => {
     if (authStatus !== "authenticated" || !currentUser || !prefsReadyRef.current) return;
@@ -372,7 +475,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       if (result.error) {
         return { ok: false, error: result.error.message ?? "Neon Auth sign-in failed." };
       }
-      const token = await ensureAccessToken();
+      const token = await ensureAccessToken(true);
       const res = await getMyPortalContextFn({
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -408,10 +511,11 @@ export function PortalProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshPortalContext = useCallback(async () => {
-    const token = await ensureAccessToken();
-    const res = await getMyPortalContextFn({
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await callWithAuth((token) =>
+      getMyPortalContextFn({
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+    );
     if (!res.ok) {
       if (res.statusCode === 401) {
         resetPortalState("unauthenticated", null);
@@ -421,46 +525,49 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       return;
     }
     applyAuthenticatedContext(res.data);
-  }, [applyAuthenticatedContext, ensureAccessToken, resetPortalState]);
+  }, [applyAuthenticatedContext, callWithAuth, resetPortalState]);
 
   const verifyReportAccess = useCallback(
     async (reportId: string) => {
-      const token = await ensureAccessToken();
-      const res = await verifyReportAccessFn({
-        headers: { Authorization: `Bearer ${token}` },
-        data: { reportId },
-      });
+      const res = await callWithAuth((token) =>
+        verifyReportAccessFn({
+          headers: { Authorization: `Bearer ${token}` },
+          data: { reportId },
+        }),
+      );
       if (!res.ok) {
         return { authorized: false, error: res.error };
       }
       return res.data;
     },
-    [ensureAccessToken],
+    [callWithAuth],
   );
 
   const recordReportView = useCallback(
     async (reportId: string, viewId: string) => {
-      const token = await ensureAccessToken();
-      const res = await recordReportViewFn({
-        headers: { Authorization: `Bearer ${token}` },
-        data: { reportId, viewId },
-      });
+      const res = await callWithAuth((token) =>
+        recordReportViewFn({
+          headers: { Authorization: `Bearer ${token}` },
+          data: { reportId, viewId },
+        }),
+      );
       if (!res.ok) throw new Error(res.error);
     },
-    [ensureAccessToken],
+    [callWithAuth],
   );
 
   const getReportViewAudit = useCallback(
     async (range: ReportActivityRange) => {
-      const token = await ensureAccessToken();
-      const res = await getReportViewAuditFn({
-        headers: { Authorization: `Bearer ${token}` },
-        data: { range },
-      });
+      const res = await callWithAuth((token) =>
+        getReportViewAuditFn({
+          headers: { Authorization: `Bearer ${token}` },
+          data: { range },
+        }),
+      );
       if (!res.ok) throw new Error(res.error);
       return res.data;
     },
-    [ensureAccessToken],
+    [callWithAuth],
   );
 
   const selectCompany = useCallback((id: string) => {
@@ -481,24 +588,26 @@ export function PortalProvider({ children }: { children: ReactNode }) {
 
   const saveReport = useCallback(
     async (report: Report) => {
-      const token = await ensureAccessToken();
-      const res = await adminSaveReportFn({
-        headers: { Authorization: `Bearer ${token}` },
-        data: report,
-      });
+      const res = await callWithAuth((token) =>
+        adminSaveReportFn({
+          headers: { Authorization: `Bearer ${token}` },
+          data: report,
+        }),
+      );
       if (!res.ok) throw new Error(res.error);
       setReports((prev) => upsert(prev, res.data));
     },
-    [ensureAccessToken],
+    [callWithAuth],
   );
 
   const deleteReport = useCallback(
     async (reportId: string) => {
-      const token = await ensureAccessToken();
-      const res = await adminDeleteReportFn({
-        headers: { Authorization: `Bearer ${token}` },
-        data: { reportId },
-      });
+      const res = await callWithAuth((token) =>
+        adminDeleteReportFn({
+          headers: { Authorization: `Bearer ${token}` },
+          data: { reportId },
+        }),
+      );
       if (!res.ok) throw new Error(res.error);
       setReports((prev) => prev.filter((r) => r.id !== reportId));
       setFavouriteIds((prev) => prev.filter((id) => id !== reportId));
@@ -507,86 +616,92 @@ export function PortalProvider({ children }: { children: ReactNode }) {
         prev.map((u) => ({ ...u, reportIds: u.reportIds.filter((id) => id !== reportId) })),
       );
     },
-    [ensureAccessToken],
+    [callWithAuth],
   );
 
   const addCompany = useCallback(
     async (company: Company) => {
-      const token = await ensureAccessToken();
-      const res = await adminAddCompanyFn({
-        headers: { Authorization: `Bearer ${token}` },
-        data: company,
-      });
+      const res = await callWithAuth((token) =>
+        adminAddCompanyFn({
+          headers: { Authorization: `Bearer ${token}` },
+          data: company,
+        }),
+      );
       if (!res.ok) throw new Error(res.error);
       setCompanies((prev) => [...prev, res.data]);
     },
-    [ensureAccessToken],
+    [callWithAuth],
   );
 
   const addBusinessUnit = useCallback(
     async (unit: BusinessUnit) => {
-      const token = await ensureAccessToken();
-      const res = await adminAddBusinessUnitFn({
-        headers: { Authorization: `Bearer ${token}` },
-        data: unit,
-      });
+      const res = await callWithAuth((token) =>
+        adminAddBusinessUnitFn({
+          headers: { Authorization: `Bearer ${token}` },
+          data: unit,
+        }),
+      );
       if (!res.ok) throw new Error(res.error);
       setBusinessUnits((prev) => [...prev, res.data]);
     },
-    [ensureAccessToken],
+    [callWithAuth],
   );
 
   const createUser = useCallback(
     async (input: CreatePortalUserInput) => {
-      const token = await ensureAccessToken();
-      const res = await adminCreateUserFn({
-        headers: { Authorization: `Bearer ${token}` },
-        data: input,
-      });
+      const res = await callWithAuth((token) =>
+        adminCreateUserFn({
+          headers: { Authorization: `Bearer ${token}` },
+          data: input,
+        }),
+      );
       if (!res.ok) throw new Error(res.error);
       setUsers((prev) => upsert(prev, res.data.user));
       return { invited: res.data.invited, accountPath: res.data.accountPath };
     },
-    [ensureAccessToken],
+    [callWithAuth],
   );
 
   const generateAccountLink = useCallback(
     async (userId: string) => {
-      const token = await ensureAccessToken();
-      const res = await adminGenerateAccountLinkFn({
-        headers: { Authorization: `Bearer ${token}` },
-        data: { userId },
-      });
+      const res = await callWithAuth((token) =>
+        adminGenerateAccountLinkFn({
+          headers: { Authorization: `Bearer ${token}` },
+          data: { userId },
+        }),
+      );
       if (!res.ok) throw new Error(res.error);
       return { accountPath: res.data.accountPath };
     },
-    [ensureAccessToken],
+    [callWithAuth],
   );
 
   const updateUser = useCallback(
     async (input: UpdatePortalUserInput) => {
-      const token = await ensureAccessToken();
-      const res = await adminUpdateUserFn({
-        headers: { Authorization: `Bearer ${token}` },
-        data: input,
-      });
+      const res = await callWithAuth((token) =>
+        adminUpdateUserFn({
+          headers: { Authorization: `Bearer ${token}` },
+          data: input,
+        }),
+      );
       if (!res.ok) throw new Error(res.error);
       setUsers((prev) => upsert(prev, res.data));
     },
-    [ensureAccessToken],
+    [callWithAuth],
   );
 
   const deleteUser = useCallback(
     async (userId: string) => {
-      const token = await ensureAccessToken();
-      const res = await adminDeleteUserFn({
-        headers: { Authorization: `Bearer ${token}` },
-        data: { userId },
-      });
+      const res = await callWithAuth((token) =>
+        adminDeleteUserFn({
+          headers: { Authorization: `Bearer ${token}` },
+          data: { userId },
+        }),
+      );
       if (!res.ok) throw new Error(res.error);
       setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, isActive: false } : u)));
     },
-    [ensureAccessToken],
+    [callWithAuth],
   );
 
   const value = useMemo<PortalContextValue>(() => {
@@ -597,6 +712,8 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     const scopedReports = selectedCompanyId
       ? inScope(accessibleReports, selectedCompanyId, selectedBusinessUnitId)
       : [];
+    const companyNameMap = new Map(companies.map((c) => [c.id, c.name]));
+    const businessUnitNameMap = new Map(businessUnits.map((b) => [b.id, b.name]));
 
     return {
       authStatus,
@@ -619,12 +736,10 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       recentIds,
       accessibleReports,
       scopedReports,
-      companyName: (id) => companies.find((c) => c.id === id)?.name ?? id,
+      companyName: (id) => companyNameMap.get(id) ?? id,
       businessUnitName: (id) =>
-        id === ALL_BUSINESS_UNITS
-          ? "All business units"
-          : (businessUnits.find((b) => b.id === id)?.name ?? id),
-      categoryName: (id) => CATEGORIES.find((c) => c.id === id)?.name ?? "Uncategorised",
+        id === ALL_BUSINESS_UNITS ? "All business units" : (businessUnitNameMap.get(id) ?? id),
+      categoryName: (id) => CATEGORY_NAME_MAP.get(id) ?? "Uncategorised",
       claimInitialSuperAdmin,
       signIn,
       signOut,

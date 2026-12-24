@@ -1,5 +1,4 @@
 import { Link } from "@tanstack/react-router";
-import { format, parseISO } from "date-fns";
 import { ArrowRight, ChevronRight, Star } from "lucide-react";
 
 import { usePortal } from "@/components/portal-provider";
@@ -13,6 +12,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { reportIcon } from "@/lib/category-icons";
+import { formatDisplayDate } from "@/lib/format-date";
 import type { Report } from "@/lib/portal-data";
 import { cn } from "@/lib/utils";
 
@@ -52,7 +52,7 @@ export function ReportTable({ reports }: { reports: Report[] }) {
                   </p>
                   <p className="mt-0.5 truncate text-[11px] tabular-nums text-muted-foreground/80">
                     {r.businessUnitIds.map((id) => p.businessUnitName(id)).join(", ") || "No unit"}{" "}
-                    · {format(parseISO(r.addedAt), "d MMM yyyy")}
+                    · {formatDisplayDate(r.addedAt)}
                   </p>
                 </div>
                 <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" />
@@ -147,7 +147,7 @@ export function ReportTable({ reports }: { reports: Report[] }) {
                     {r.businessUnitIds.map((id) => p.businessUnitName(id)).join(", ") || "—"}
                   </TableCell>
                   <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
-                    {format(parseISO(r.addedAt), "d MMM yyyy")}
+                    {formatDisplayDate(r.addedAt)}
                   </TableCell>
                   <TableCell className="text-right">
                     <Button asChild size="sm" variant="outline">

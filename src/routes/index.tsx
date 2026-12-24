@@ -1,5 +1,4 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { format, parseISO } from "date-fns";
 import {
   Building2,
   ChevronRight,
@@ -16,6 +15,7 @@ import { usePortal } from "@/components/portal-provider";
 import { PWAInstallBanner } from "@/components/pwa-install";
 import { ReportGrid } from "@/components/report-card";
 import { Button } from "@/components/ui/button";
+import { formatDisplayDate } from "@/lib/format-date";
 import { pageHead } from "@/lib/head";
 
 export const Route = createFileRoute("/")({
@@ -141,7 +141,7 @@ function Home() {
         <Stat
           icon={<Sparkles className="size-4.5 sm:size-5" />}
           label="Latest added"
-          value={latest ? format(parseISO(latest.addedAt), "d MMM yyyy") : "—"}
+          value={latest ? formatDisplayDate(latest.addedAt) : "—"}
           tabular
         />
       </div>

@@ -1,6 +1,7 @@
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 
 import {
+  ADMIN_ROLES,
   ALL_BUSINESS_UNITS,
   INITIAL_BUSINESS_UNITS,
   INITIAL_COMPANIES,
@@ -8,6 +9,8 @@ import {
   type BusinessUnit,
   type Company,
   type Report,
+  type ReportActivityRange,
+  type ReportViewAuditEntry,
   type ReportViewCounter,
   type ReportViewEvent,
   type Role,
@@ -42,7 +45,10 @@ type GlobalWithNeon = typeof globalThis & {
   __portalNeonClient__?: NeonQueryFunction<false, false>;
   __portalNeonUrl__?: string;
   __portalNeonSchemaPromise__?: Promise<void> | undefined;
+  __portalNeonLastPruneMs__?: number;
 };
+
+const EVENT_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
 
 export function isNeonDbConfigured(): boolean {
   if (process.env["VITEST"]) return false;
@@ -132,6 +138,10 @@ async function runSchemaAndSeed(): Promise<void> {
       report_ids TEXT[] NOT NULL DEFAULT '{}',
       created_at TEXT NOT NULL
     )
+  `;
+  await sql`
+    CREATE INDEX IF NOT EXISTS idx_portal_users_lower_email
+      ON portal_users(LOWER(email))
   `;
   await sql`
     CREATE TABLE IF NOT EXISTS portal_user_preferences (
@@ -275,6 +285,15 @@ function mapUser(row: Record<string, unknown>): NeonStoredUser {
   };
 }
 
+function mapPreferences(row: Record<string, unknown>): UserPreferences {
+  return {
+    favouriteIds: Array.isArray(row["favourite_ids"]) ? row["favourite_ids"].map(String) : [],
+    recentIds: Array.isArray(row["recent_ids"]) ? row["recent_ids"].map(String) : [],
+    selectedCompanyId: String(row["selected_company_id"] ?? ""),
+    selectedBusinessUnitId: String(row["selected_business_unit_id"] ?? ALL_BUSINESS_UNITS),
+  };
+}
+
 export async function neonCountUsers(): Promise<number> {
   try {
     const sql = await ensureSchema();
@@ -284,6 +303,259 @@ export async function neonCountUsers(): Promise<number> {
     return Number(rows[0]?.count ?? 0);
   } catch (err) {
     throw sanitizeDbError("count users", err);
+  }
+}
+
+export async function neonFindUserCandidatesForIdentity(identity: {
+  id: string;
+  email: string;
+}): Promise<NeonStoredUser[]> {
+  try {
+    const sql = await ensureSchema();
+    const email = identity.email.trim().toLowerCase();
+    const rows = (await sql`
+      SELECT id, auth_user_id, name, email, role, is_active,
+             company_ids, business_unit_ids, report_ids, created_at
+      FROM portal_users
+      WHERE auth_user_id = ${identity.id} OR LOWER(email) = ${email}
+    `) as Array<Record<string, unknown>>;
+    return rows.map(mapUser);
+  } catch (err) {
+    throw sanitizeDbError("find user for identity", err);
+  }
+}
+
+export async function neonFindUserById(userId: string): Promise<NeonStoredUser | null> {
+  try {
+    const sql = await ensureSchema();
+    const rows = (await sql`
+      SELECT id, auth_user_id, name, email, role, is_active,
+             company_ids, business_unit_ids, report_ids, created_at
+      FROM portal_users
+      WHERE id = ${userId}
+      LIMIT 1
+    `) as Array<Record<string, unknown>>;
+    const row = rows[0];
+    return row ? mapUser(row) : null;
+  } catch (err) {
+    throw sanitizeDbError("find user by id", err);
+  }
+}
+
+export async function neonUserExistsByEmail(email: string): Promise<boolean> {
+  try {
+    const sql = await ensureSchema();
+    const normalized = email.trim().toLowerCase();
+    const rows = (await sql`
+      SELECT 1 FROM portal_users WHERE LOWER(email) = ${normalized} LIMIT 1
+    `) as Array<Record<string, unknown>>;
+    return rows.length > 0;
+  } catch (err) {
+    throw sanitizeDbError("check user email", err);
+  }
+}
+
+export async function neonFindReportById(reportId: string): Promise<Report | null> {
+  try {
+    const sql = await ensureSchema();
+    const rows = (await sql`
+      SELECT id, name, description, category_id, company_id, business_unit_ids,
+             icon, workspace_id, power_bi_report_id, public_embed_url, active, visible_roles, added_at
+      FROM portal_reports
+      WHERE id = ${reportId}
+      LIMIT 1
+    `) as Array<Record<string, unknown>>;
+    const row = rows[0];
+    return row ? mapReport(row) : null;
+  } catch (err) {
+    throw sanitizeDbError("find report by id", err);
+  }
+}
+
+export async function neonLoadCompanies(): Promise<Company[]> {
+  try {
+    const sql = await ensureSchema();
+    const rows = (await sql`
+      SELECT id, name FROM portal_companies ORDER BY name ASC
+    `) as Array<Record<string, unknown>>;
+    return rows.map(mapCompany);
+  } catch (err) {
+    throw sanitizeDbError("load companies", err);
+  }
+}
+
+export async function neonLoadBusinessUnits(): Promise<BusinessUnit[]> {
+  try {
+    const sql = await ensureSchema();
+    const rows = (await sql`
+      SELECT id, company_id, name FROM portal_business_units ORDER BY name ASC
+    `) as Array<Record<string, unknown>>;
+    return rows.map(mapBusinessUnit);
+  } catch (err) {
+    throw sanitizeDbError("load business units", err);
+  }
+}
+
+export async function neonCompanyExists(companyId: string): Promise<boolean> {
+  try {
+    const sql = await ensureSchema();
+    const rows = (await sql`
+      SELECT 1 FROM portal_companies WHERE id = ${companyId} LIMIT 1
+    `) as Array<Record<string, unknown>>;
+    return rows.length > 0;
+  } catch (err) {
+    throw sanitizeDbError("check company exists", err);
+  }
+}
+
+export async function neonBusinessUnitExists(unitId: string): Promise<boolean> {
+  try {
+    const sql = await ensureSchema();
+    const rows = (await sql`
+      SELECT 1 FROM portal_business_units WHERE id = ${unitId} LIMIT 1
+    `) as Array<Record<string, unknown>>;
+    return rows.length > 0;
+  } catch (err) {
+    throw sanitizeDbError("check business unit exists", err);
+  }
+}
+
+export async function neonLoadUserContextBundle(user: { id: string; role: Role }): Promise<{
+  companies: Company[];
+  businessUnits: BusinessUnit[];
+  reports: Report[];
+  users: NeonStoredUser[];
+  preferences: UserPreferences | null;
+}> {
+  try {
+    const sql = await ensureSchema();
+    const isAdmin = ADMIN_ROLES.includes(user.role);
+    const [companyRows, buRows, reportRows, prefRows, userRows] = await Promise.all([
+      sql`SELECT id, name FROM portal_companies ORDER BY name ASC`,
+      sql`SELECT id, company_id, name FROM portal_business_units ORDER BY name ASC`,
+      sql`
+        SELECT id, name, description, category_id, company_id, business_unit_ids,
+               icon, workspace_id, power_bi_report_id, public_embed_url, active, visible_roles, added_at
+        FROM portal_reports
+        ORDER BY added_at ASC, name ASC
+      `,
+      sql`
+        SELECT favourite_ids, recent_ids, selected_company_id, selected_business_unit_id
+        FROM portal_user_preferences
+        WHERE user_id = ${user.id}
+        LIMIT 1
+      `,
+      isAdmin
+        ? sql`
+            SELECT id, auth_user_id, name, email, role, is_active,
+                   company_ids, business_unit_ids, report_ids, created_at
+            FROM portal_users
+            ORDER BY name ASC
+          `
+        : Promise.resolve([]),
+    ]);
+
+    const prefRow = (prefRows as Array<Record<string, unknown>>)[0];
+    return {
+      companies: (companyRows as Array<Record<string, unknown>>).map(mapCompany),
+      businessUnits: (buRows as Array<Record<string, unknown>>).map(mapBusinessUnit),
+      reports: (reportRows as Array<Record<string, unknown>>).map(mapReport),
+      users: (userRows as Array<Record<string, unknown>>).map(mapUser),
+      preferences: prefRow ? mapPreferences(prefRow) : null,
+    };
+  } catch (err) {
+    throw sanitizeDbError("load user context", err);
+  }
+}
+
+export async function neonLoadReportViewAudit(params: {
+  range: ReportActivityRange;
+  isSuperAdmin: boolean;
+  companyIds: string[];
+}): Promise<ReportViewAuditEntry[]> {
+  if (!params.isSuperAdmin && params.companyIds.length === 0) {
+    return [];
+  }
+  try {
+    const sql = await ensureSchema();
+    let rows: Array<Record<string, unknown>>;
+
+    if (params.range === "all") {
+      rows = (
+        params.isSuperAdmin
+          ? await sql`
+              SELECT u.id AS user_id, u.name AS user_name, u.email AS user_email,
+                     r.id AS report_id, r.name AS report_name,
+                     c.view_count::int AS view_count, c.last_viewed_at
+              FROM portal_report_view_counts c
+              JOIN portal_users u ON u.id = c.user_id
+              JOIN portal_reports r ON r.id = c.report_id
+              ORDER BY c.last_viewed_at DESC
+            `
+          : await sql`
+              SELECT u.id AS user_id, u.name AS user_name, u.email AS user_email,
+                     r.id AS report_id, r.name AS report_name,
+                     c.view_count::int AS view_count, c.last_viewed_at
+              FROM portal_report_view_counts c
+              JOIN portal_users u ON u.id = c.user_id
+              JOIN portal_reports r ON r.id = c.report_id
+              WHERE u.role <> 'Super Administrator'
+                AND u.company_ids && ${params.companyIds}::text[]
+                AND r.company_id = ANY(${params.companyIds}::text[])
+              ORDER BY c.last_viewed_at DESC
+            `
+      ) as Array<Record<string, unknown>>;
+    } else {
+      const days = { week: 7, month: 30, quarter: 90 }[params.range];
+      const nowMs = Date.now();
+      const cutoffIso = new Date(nowMs - days * 24 * 60 * 60 * 1000).toISOString();
+      const nowIso = new Date(nowMs).toISOString();
+
+      rows = (
+        params.isSuperAdmin
+          ? await sql`
+              SELECT u.id AS user_id, u.name AS user_name, u.email AS user_email,
+                     r.id AS report_id, r.name AS report_name,
+                     COUNT(*)::int AS view_count,
+                     MAX(e.viewed_at) AS last_viewed_at
+              FROM portal_report_view_events e
+              JOIN portal_users u ON u.id = e.user_id
+              JOIN portal_reports r ON r.id = e.report_id
+              WHERE e.viewed_at >= ${cutoffIso}
+                AND e.viewed_at <= ${nowIso}
+              GROUP BY u.id, u.name, u.email, r.id, r.name
+              ORDER BY last_viewed_at DESC
+            `
+          : await sql`
+              SELECT u.id AS user_id, u.name AS user_name, u.email AS user_email,
+                     r.id AS report_id, r.name AS report_name,
+                     COUNT(*)::int AS view_count,
+                     MAX(e.viewed_at) AS last_viewed_at
+              FROM portal_report_view_events e
+              JOIN portal_users u ON u.id = e.user_id
+              JOIN portal_reports r ON r.id = e.report_id
+              WHERE e.viewed_at >= ${cutoffIso}
+                AND e.viewed_at <= ${nowIso}
+                AND u.role <> 'Super Administrator'
+                AND u.company_ids && ${params.companyIds}::text[]
+                AND r.company_id = ANY(${params.companyIds}::text[])
+              GROUP BY u.id, u.name, u.email, r.id, r.name
+              ORDER BY last_viewed_at DESC
+            `
+      ) as Array<Record<string, unknown>>;
+    }
+
+    return rows.map((row) => ({
+      userId: String(row["user_id"]),
+      userName: String(row["user_name"]),
+      userEmail: String(row["user_email"]),
+      reportId: String(row["report_id"]),
+      reportName: String(row["report_name"]),
+      viewCount: Number(row["view_count"] ?? 0),
+      lastViewedAt: String(row["last_viewed_at"]),
+    }));
+  } catch (err) {
+    throw sanitizeDbError("load report view audit", err);
   }
 }
 
@@ -585,10 +857,18 @@ export async function neonRecordReportView(input: {
         last_view_id = EXCLUDED.last_view_id
     `;
 
-    await sql`
-      DELETE FROM portal_report_view_events
-      WHERE viewed_at < ${input.retentionCutoffIso}
-    `;
+    const g = globalThis as GlobalWithNeon;
+    const nowMs = Date.now();
+    if (
+      !g.__portalNeonLastPruneMs__ ||
+      nowMs - g.__portalNeonLastPruneMs__ >= EVENT_PRUNE_INTERVAL_MS
+    ) {
+      g.__portalNeonLastPruneMs__ = nowMs;
+      await sql`
+        DELETE FROM portal_report_view_events
+        WHERE viewed_at < ${input.retentionCutoffIso}
+      `;
+    }
 
     return true;
   } catch (err) {

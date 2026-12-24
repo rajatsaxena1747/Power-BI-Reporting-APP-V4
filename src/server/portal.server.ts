@@ -10,17 +10,26 @@ import {
   isNeonDbConfigured,
   neonAddBusinessUnit,
   neonAddCompany,
+  neonBusinessUnitExists,
   neonClaimInitialSuperAdmin,
+  neonCompanyExists,
   neonCountUsers,
   neonDeactivateUser,
   neonDeleteReport,
+  neonFindReportById,
+  neonFindUserById,
+  neonFindUserCandidatesForIdentity,
   neonInsertUser,
   neonLinkAuthUserId,
-  neonLoadSnapshot,
+  neonLoadBusinessUnits,
+  neonLoadCompanies,
+  neonLoadReportViewAudit,
+  neonLoadUserContextBundle,
   neonRecordReportView,
   neonSavePreferences,
   neonUpdateUser,
   neonUpsertReport,
+  neonUserExistsByEmail,
 } from "./neon-store.server";
 import {
   ALL_BUSINESS_UNITS,
@@ -195,11 +204,13 @@ function loadStore(): StoredData {
   return cachedStore;
 }
 
-async function loadStoreAsync(): Promise<StoredData> {
-  if (isNeonDbConfigured()) {
-    return neonLoadSnapshot();
-  }
-  return loadStore();
+function getEmptyPreferences(): UserPreferences {
+  return {
+    favouriteIds: [],
+    recentIds: [],
+    selectedCompanyId: "",
+    selectedBusinessUnitId: ALL_BUSINESS_UNITS,
+  };
 }
 
 function saveStore(store: StoredData): void {
@@ -270,36 +281,36 @@ function toPortalUser(user: StoredUser): PortalUser {
   };
 }
 
-function loadScopedCatalog(
-  store: StoredData,
+function loadScopedCatalogFromData(
+  data: { companies: Company[]; businessUnits: BusinessUnit[]; reports: Report[] },
   user: AuthUserProfile,
 ): { companies: Company[]; businessUnits: BusinessUnit[]; reports: Report[] } {
   if (isSuperAdminRole(user.role)) {
     return {
-      companies: [...store.companies],
-      businessUnits: [...store.businessUnits],
-      reports: store.reports.filter((r) => canAccessReport(r, user)),
+      companies: [...data.companies],
+      businessUnits: [...data.businessUnits],
+      reports: data.reports.filter((r) => canAccessReport(r, user)),
     };
   }
 
   const allowedCompanies = new Set(user.companyIds);
-  const companies = store.companies.filter((c) => allowedCompanies.has(c.id));
-  const businessUnits = store.businessUnits.filter((b) => {
+  const companies = data.companies.filter((c) => allowedCompanies.has(c.id));
+  const businessUnits = data.businessUnits.filter((b) => {
     if (!allowedCompanies.has(b.companyId)) return false;
     if (user.businessUnitIds.length === 0) return true;
     return user.businessUnitIds.includes(b.id);
   });
-  const reports = store.reports.filter((r) => canAccessReport(r, user));
+  const reports = data.reports.filter((r) => canAccessReport(r, user));
 
   return { companies, businessUnits, reports };
 }
 
-function listScopedUsers(store: StoredData, caller: AuthUserProfile): PortalUser[] {
+function listScopedUsersFromData(allUsers: StoredUser[], caller: AuthUserProfile): PortalUser[] {
   if (caller.role === "Super Administrator") {
-    return store.users.map(toPortalUser).sort((a, b) => a.name.localeCompare(b.name));
+    return allUsers.map(toPortalUser).sort((a, b) => a.name.localeCompare(b.name));
   }
   if (caller.role === "Company Administrator") {
-    return store.users
+    return allUsers
       .filter(
         (u) =>
           u.role !== "Super Administrator" &&
@@ -311,7 +322,16 @@ function listScopedUsers(store: StoredData, caller: AuthUserProfile): PortalUser
   return [];
 }
 
-function buildUserContextPayload(store: StoredData, storedUser: StoredUser): PortalContextPayload {
+function buildUserContextPayloadFromData(
+  data: {
+    companies: Company[];
+    businessUnits: BusinessUnit[];
+    reports: Report[];
+    users: StoredUser[];
+    preferences: UserPreferences | null;
+  },
+  storedUser: StoredUser,
+): PortalContextPayload {
   if (!storedUser.isActive) {
     return {
       status: "denied",
@@ -328,14 +348,8 @@ function buildUserContextPayload(store: StoredData, storedUser: StoredUser): Por
   }
 
   const user = toAuthProfile(storedUser);
-  const catalog = loadScopedCatalog(store, user);
-  const users = listScopedUsers(store, user);
-  const savedPrefs = store.preferences[user.id] ?? {
-    favouriteIds: [],
-    recentIds: [],
-    selectedCompanyId: "",
-    selectedBusinessUnitId: ALL_BUSINESS_UNITS,
-  };
+  const catalog = loadScopedCatalogFromData(data, user);
+  const users = listScopedUsersFromData(data.users, user);
 
   return {
     status: "authenticated",
@@ -344,8 +358,21 @@ function buildUserContextPayload(store: StoredData, storedUser: StoredUser): Por
     businessUnits: catalog.businessUnits,
     reports: catalog.reports,
     users,
-    preferences: savedPrefs,
+    preferences: data.preferences ?? getEmptyPreferences(),
   };
+}
+
+function buildUserContextPayload(store: StoredData, storedUser: StoredUser): PortalContextPayload {
+  return buildUserContextPayloadFromData(
+    {
+      companies: store.companies,
+      businessUnits: store.businessUnits,
+      reports: store.reports,
+      users: store.users,
+      preferences: store.preferences[storedUser.id] ?? null,
+    },
+    storedUser,
+  );
 }
 
 async function verifyNeonIdentity(authHeader: string | undefined): Promise<PortalAuthIdentity> {
@@ -413,13 +440,38 @@ async function verifyNeonIdentity(authHeader: string | undefined): Promise<Porta
   return { id: payload.sub, email: payload["email"], emailVerified: true };
 }
 
-async function authenticateBearerHeader(authHeader: string | undefined): Promise<{
-  store: StoredData;
+async function authenticateUserOnly(authHeader: string | undefined): Promise<{
+  store: StoredData | null;
   storedUser: StoredUser;
   authUser: AuthUserProfile;
 }> {
   const identity = await verifyNeonIdentity(authHeader);
-  const store = await loadStoreAsync();
+
+  if (isNeonDbConfigured()) {
+    const candidates = await neonFindUserCandidatesForIdentity(identity);
+    const storedUser = findPortalProfileForIdentity(identity, candidates);
+    if (!storedUser) {
+      throw new PortalAuthError(
+        "No active portal invitation matches this verified email address.",
+        403,
+        "NO_PROFILE",
+      );
+    }
+    if (!storedUser.authUserId) {
+      storedUser.authUserId = identity.id;
+      await neonLinkAuthUserId(storedUser.id, identity.id);
+    }
+    if (!storedUser.isActive) {
+      throw new PortalAuthError(
+        "Your account is inactive. Contact an administrator to restore portal access.",
+        403,
+        "ACCOUNT_INACTIVE",
+      );
+    }
+    return { store: null, storedUser, authUser: toAuthProfile(storedUser) };
+  }
+
+  const store = loadStore();
   const storedUser = findPortalProfileForIdentity(identity, store.users);
   if (!storedUser) {
     throw new PortalAuthError(
@@ -430,11 +482,7 @@ async function authenticateBearerHeader(authHeader: string | undefined): Promise
   }
   if (!storedUser.authUserId) {
     storedUser.authUserId = identity.id;
-    if (isNeonDbConfigured()) {
-      await neonLinkAuthUserId(storedUser.id, identity.id);
-    } else {
-      saveStore(store);
-    }
+    saveStore(store);
   }
   if (!storedUser.isActive) {
     throw new PortalAuthError(
@@ -480,7 +528,46 @@ export async function claimInitialSuperAdmin(
   rawInput: unknown,
 ): Promise<PortalContextPayload> {
   const identity = await verifyNeonIdentity(authHeader);
-  const store = await loadStoreAsync();
+  const input = initialSetupSchema.parse(rawInput);
+
+  if (isNeonDbConfigured()) {
+    const count = await neonCountUsers();
+    if (count > 0) {
+      throw new PortalAuthError(
+        "Initial portal administrator has already been configured. Please sign in.",
+        409,
+        "ALREADY_INITIALIZED",
+      );
+    }
+    const [companies, businessUnits] = await Promise.all([
+      neonLoadCompanies(),
+      neonLoadBusinessUnits(),
+    ]);
+    const user: StoredUser = {
+      id: `u_${crypto.randomUUID()}`,
+      authUserId: identity.id,
+      name: input.name,
+      email: identity.email.trim().toLowerCase(),
+      role: "Super Administrator",
+      isActive: true,
+      companyIds: companies.map((c) => c.id),
+      businessUnitIds: businessUnits.map((b) => b.id),
+      reportIds: [],
+      createdAt: new Date().toISOString(),
+    };
+    const claimed = await neonClaimInitialSuperAdmin(user);
+    if (!claimed) {
+      throw new PortalAuthError(
+        "Initial portal administrator has already been configured. Please sign in.",
+        409,
+        "ALREADY_INITIALIZED",
+      );
+    }
+    const bundle = await neonLoadUserContextBundle(user);
+    return buildUserContextPayloadFromData(bundle, user);
+  }
+
+  const store = loadStore();
   if (store.users.length > 0) {
     throw new PortalAuthError(
       "Initial portal administrator has already been configured. Please sign in.",
@@ -488,8 +575,6 @@ export async function claimInitialSuperAdmin(
       "ALREADY_INITIALIZED",
     );
   }
-
-  const input = initialSetupSchema.parse(rawInput);
   const user: StoredUser = {
     id: `u_${crypto.randomUUID()}`,
     authUserId: identity.id,
@@ -502,37 +587,30 @@ export async function claimInitialSuperAdmin(
     reportIds: [],
     createdAt: new Date().toISOString(),
   };
-
-  if (isNeonDbConfigured()) {
-    const claimed = await neonClaimInitialSuperAdmin(user);
-    if (!claimed) {
-      throw new PortalAuthError(
-        "Initial portal administrator has already been configured. Please sign in.",
-        409,
-        "ALREADY_INITIALIZED",
-      );
-    }
-    store.users.push(user);
-  } else {
-    store.users.push(user);
-    saveStore(store);
-  }
+  store.users.push(user);
+  saveStore(store);
   return buildUserContextPayload(store, user);
 }
 
 export async function getMyPortalContext(
   authHeader: string | undefined,
 ): Promise<PortalContextPayload> {
-  const { store, storedUser } = await authenticateBearerHeader(authHeader);
-  return buildUserContextPayload(store, storedUser);
+  const { store, storedUser } = await authenticateUserOnly(authHeader);
+  if (isNeonDbConfigured()) {
+    const bundle = await neonLoadUserContextBundle(storedUser);
+    return buildUserContextPayloadFromData(bundle, storedUser);
+  }
+  return buildUserContextPayload(store!, storedUser);
 }
 
 export async function verifyReportAccess(
   authHeader: string | undefined,
   reportId: string,
 ): Promise<{ authorized: boolean; report?: Report }> {
-  const { store, authUser } = await authenticateBearerHeader(authHeader);
-  const report = store.reports.find((r) => r.id === reportId);
+  const { store, authUser } = await authenticateUserOnly(authHeader);
+  const report = isNeonDbConfigured()
+    ? await neonFindReportById(reportId)
+    : (store!.reports.find((r) => r.id === reportId) ?? null);
   if (!report || !canAccessReport(report, authUser)) {
     return { authorized: false };
   }
@@ -543,14 +621,14 @@ export async function recordReportView(
   authHeader: string | undefined,
   input: { reportId: string; viewId: string },
 ): Promise<boolean> {
-  const { store, authUser } = await authenticateBearerHeader(authHeader);
-  const report = store.reports.find((item) => item.id === input.reportId);
+  const { store, authUser } = await authenticateUserOnly(authHeader);
+  const report = isNeonDbConfigured()
+    ? await neonFindReportById(input.reportId)
+    : (store!.reports.find((item) => item.id === input.reportId) ?? null);
   if (!report || !canAccessReport(report, authUser)) {
     throw new PortalAuthError("Report is not available to this user.", 403, "FORBIDDEN");
   }
 
-  const key = JSON.stringify([authUser.id, report.id]);
-  const eventKey = JSON.stringify([authUser.id, report.id, input.viewId]);
   const viewedAt = new Date().toISOString();
   const eventCutoff = Date.now() - REPORT_VIEW_EVENT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
@@ -564,28 +642,31 @@ export async function recordReportView(
     });
   }
 
-  if (store.reportViewEvents[eventKey]) return false;
-  const current = store.reportViewCounts[key];
+  const localStore = store!;
+  const key = JSON.stringify([authUser.id, report.id]);
+  const eventKey = JSON.stringify([authUser.id, report.id, input.viewId]);
+  if (localStore.reportViewEvents[eventKey]) return false;
+  const current = localStore.reportViewCounts[key];
   if (current?.lastViewId === input.viewId) return false;
 
-  store.reportViewEvents[eventKey] = {
+  localStore.reportViewEvents[eventKey] = {
     userId: authUser.id,
     reportId: report.id,
     viewedAt,
   };
-  store.reportViewCounts[key] = incrementReportViewCounter(current, {
+  localStore.reportViewCounts[key] = incrementReportViewCounter(current, {
     userId: authUser.id,
     reportId: report.id,
     viewId: input.viewId,
     viewedAt,
   });
-  for (const [storedEventKey, event] of Object.entries(store.reportViewEvents)) {
+  for (const [storedEventKey, event] of Object.entries(localStore.reportViewEvents)) {
     const eventTime = Date.parse(event.viewedAt);
     if (!Number.isFinite(eventTime) || eventTime < eventCutoff) {
-      delete store.reportViewEvents[storedEventKey];
+      delete localStore.reportViewEvents[storedEventKey];
     }
   }
-  saveStore(store);
+  saveStore(localStore);
   return true;
 }
 
@@ -593,23 +674,34 @@ export async function getReportViewAudit(
   authHeader: string | undefined,
   range: ReportActivityRange,
 ): Promise<ReportViewAuditEntry[]> {
-  const { store, authUser } = await authenticateBearerHeader(authHeader);
+  const { store, authUser } = await authenticateUserOnly(authHeader);
   assertAdmin(authUser);
 
-  const visibleUsers = new Set(listScopedUsers(store, authUser).map((user) => user.id));
+  if (isNeonDbConfigured()) {
+    return neonLoadReportViewAudit({
+      range,
+      isSuperAdmin: authUser.role === "Super Administrator",
+      companyIds: authUser.companyIds,
+    });
+  }
+
+  const localStore = store!;
+  const visibleUsers = new Set(
+    listScopedUsersFromData(localStore.users, authUser).map((u) => u.id),
+  );
   const visibleReports = new Map(
-    store.reports
+    localStore.reports
       .filter(
         (report) =>
           authUser.role === "Super Administrator" || authUser.companyIds.includes(report.companyId),
       )
       .map((report) => [report.id, report]),
   );
-  const usersById = new Map(store.users.map((user) => [user.id, user]));
+  const usersById = new Map(localStore.users.map((user) => [user.id, user]));
   const counters: (ReportViewCounter | ReportViewSummary)[] =
     range === "all"
-      ? Object.values(store.reportViewCounts)
-      : summarizeReportViewEvents(Object.values(store.reportViewEvents), range);
+      ? Object.values(localStore.reportViewCounts)
+      : summarizeReportViewEvents(Object.values(localStore.reportViewEvents), range);
 
   return counters
     .flatMap((counter): ReportViewAuditEntry[] => {
@@ -644,7 +736,7 @@ export async function adminCreateUser(
   authHeader: string | undefined,
   rawInput: unknown,
 ): Promise<{ user: PortalUser; invited: boolean; accountPath: string }> {
-  const { store, authUser: caller } = await authenticateBearerHeader(authHeader);
+  const { store, authUser: caller } = await authenticateUserOnly(authHeader);
   assertAdmin(caller);
 
   const input = createUserSchema.parse(rawInput);
@@ -670,7 +762,10 @@ export async function adminCreateUser(
     }
   }
 
-  if (store.users.some((u) => u.email.toLowerCase() === email)) {
+  const duplicate = isNeonDbConfigured()
+    ? await neonUserExistsByEmail(email)
+    : store!.users.some((u) => u.email.toLowerCase() === email);
+  if (duplicate) {
     throw new PortalAuthError("A user with this email already exists.", 409, "DUPLICATE_EMAIL");
   }
 
@@ -687,11 +782,11 @@ export async function adminCreateUser(
     createdAt: new Date().toISOString(),
   };
 
-  store.users.push(created);
   if (isNeonDbConfigured()) {
     await neonInsertUser(created);
   } else {
-    saveStore(store);
+    store!.users.push(created);
+    saveStore(store!);
   }
 
   return {
@@ -705,10 +800,12 @@ export async function adminGenerateAccountLink(
   authHeader: string | undefined,
   targetUserId: string,
 ): Promise<{ accountPath: string }> {
-  const { store, authUser: caller } = await authenticateBearerHeader(authHeader);
+  const { store, authUser: caller } = await authenticateUserOnly(authHeader);
   assertAdmin(caller);
 
-  const target = store.users.find((u) => u.id === targetUserId);
+  const target = isNeonDbConfigured()
+    ? await neonFindUserById(targetUserId)
+    : (store!.users.find((u) => u.id === targetUserId) ?? null);
   if (!target) {
     throw new PortalAuthError("User not found.", 404, "USER_NOT_FOUND");
   }
@@ -757,11 +854,13 @@ export async function adminUpdateUser(
   authHeader: string | undefined,
   rawInput: unknown,
 ): Promise<PortalUser> {
-  const { store, authUser: caller } = await authenticateBearerHeader(authHeader);
+  const { store, authUser: caller } = await authenticateUserOnly(authHeader);
   assertAdmin(caller);
 
   const input = updateUserSchema.parse(rawInput);
-  const target = store.users.find((u) => u.id === input.id);
+  const target = isNeonDbConfigured()
+    ? await neonFindUserById(input.id)
+    : (store!.users.find((u) => u.id === input.id) ?? null);
   if (!target) {
     throw new PortalAuthError("User not found.", 404, "USER_NOT_FOUND");
   }
@@ -800,7 +899,7 @@ export async function adminUpdateUser(
   if (isNeonDbConfigured()) {
     await neonUpdateUser(target);
   } else {
-    saveStore(store);
+    saveStore(store!);
   }
   return toPortalUser(target);
 }
@@ -809,14 +908,16 @@ export async function adminDeleteUser(
   authHeader: string | undefined,
   targetUserId: string,
 ): Promise<void> {
-  const { store, authUser: caller } = await authenticateBearerHeader(authHeader);
+  const { store, authUser: caller } = await authenticateUserOnly(authHeader);
   assertAdmin(caller);
 
   if (targetUserId === caller.id) {
     throw new PortalAuthError("You cannot remove your own account.", 400, "SELF_REMOVE");
   }
 
-  const target = store.users.find((u) => u.id === targetUserId);
+  const target = isNeonDbConfigured()
+    ? await neonFindUserById(targetUserId)
+    : (store!.users.find((u) => u.id === targetUserId) ?? null);
   if (!target) {
     throw new PortalAuthError("User not found.", 404, "USER_NOT_FOUND");
   }
@@ -842,7 +943,7 @@ export async function adminDeleteUser(
   if (isNeonDbConfigured()) {
     await neonDeactivateUser(target.id);
   } else {
-    saveStore(store);
+    saveStore(store!);
   }
 }
 
@@ -868,7 +969,7 @@ export async function adminSaveReport(
   authHeader: string | undefined,
   rawReport: unknown,
 ): Promise<Report> {
-  const { store, authUser: caller } = await authenticateBearerHeader(authHeader);
+  const { store, authUser: caller } = await authenticateUserOnly(authHeader);
   assertAdmin(caller);
 
   const parsed = reportInputSchema.parse(rawReport);
@@ -897,15 +998,15 @@ export async function adminSaveReport(
     publicEmbedUrl: sanitizedPublicUrl,
   };
 
-  const exists = store.reports.some((r) => r.id === nextReport.id);
-  store.reports = exists
-    ? store.reports.map((r) => (r.id === nextReport.id ? nextReport : r))
-    : [...store.reports, nextReport];
-
   if (isNeonDbConfigured()) {
     await neonUpsertReport(nextReport);
   } else {
-    saveStore(store);
+    const localStore = store!;
+    const exists = localStore.reports.some((r) => r.id === nextReport.id);
+    localStore.reports = exists
+      ? localStore.reports.map((r) => (r.id === nextReport.id ? nextReport : r))
+      : [...localStore.reports, nextReport];
+    saveStore(localStore);
   }
   return nextReport;
 }
@@ -914,10 +1015,12 @@ export async function adminDeleteReport(
   authHeader: string | undefined,
   reportId: string,
 ): Promise<void> {
-  const { store, authUser: caller } = await authenticateBearerHeader(authHeader);
+  const { store, authUser: caller } = await authenticateUserOnly(authHeader);
   assertAdmin(caller);
 
-  const existing = store.reports.find((r) => r.id === reportId);
+  const existing = isNeonDbConfigured()
+    ? await neonFindReportById(reportId)
+    : (store!.reports.find((r) => r.id === reportId) ?? null);
   if (
     existing &&
     caller.role === "Company Administrator" &&
@@ -930,18 +1033,19 @@ export async function adminDeleteReport(
     );
   }
 
-  store.reports = store.reports.filter((r) => r.id !== reportId);
-  for (const user of store.users) {
-    user.reportIds = user.reportIds.filter((id) => id !== reportId);
-  }
-  for (const prefs of Object.values(store.preferences)) {
-    prefs.favouriteIds = prefs.favouriteIds.filter((id) => id !== reportId);
-    prefs.recentIds = prefs.recentIds.filter((id) => id !== reportId);
-  }
   if (isNeonDbConfigured()) {
     await neonDeleteReport(reportId);
   } else {
-    saveStore(store);
+    const localStore = store!;
+    localStore.reports = localStore.reports.filter((r) => r.id !== reportId);
+    for (const user of localStore.users) {
+      user.reportIds = user.reportIds.filter((id) => id !== reportId);
+    }
+    for (const prefs of Object.values(localStore.preferences)) {
+      prefs.favouriteIds = prefs.favouriteIds.filter((id) => id !== reportId);
+      prefs.recentIds = prefs.recentIds.filter((id) => id !== reportId);
+    }
+    saveStore(localStore);
   }
 }
 
@@ -949,7 +1053,7 @@ export async function adminAddCompany(
   authHeader: string | undefined,
   rawCompany: unknown,
 ): Promise<Company> {
-  const { store, authUser: caller } = await authenticateBearerHeader(authHeader);
+  const { store, authUser: caller } = await authenticateUserOnly(authHeader);
   assertAdmin(caller);
   if (caller.role !== "Super Administrator") {
     throw new PortalAuthError(
@@ -962,13 +1066,13 @@ export async function adminAddCompany(
     .object({ id: z.string().trim().min(1), name: z.string().trim().min(1).max(120) })
     .parse(rawCompany);
 
-  if (!store.companies.some((c) => c.id === company.id)) {
-    store.companies.push(company);
-    if (isNeonDbConfigured()) {
+  if (isNeonDbConfigured()) {
+    if (!(await neonCompanyExists(company.id))) {
       await neonAddCompany(company);
-    } else {
-      saveStore(store);
     }
+  } else if (!store!.companies.some((c) => c.id === company.id)) {
+    store!.companies.push(company);
+    saveStore(store!);
   }
   return company;
 }
@@ -977,7 +1081,7 @@ export async function adminAddBusinessUnit(
   authHeader: string | undefined,
   rawUnit: unknown,
 ): Promise<BusinessUnit> {
-  const { store, authUser: caller } = await authenticateBearerHeader(authHeader);
+  const { store, authUser: caller } = await authenticateUserOnly(authHeader);
   assertAdmin(caller);
   const unit = z
     .object({
@@ -995,13 +1099,13 @@ export async function adminAddBusinessUnit(
     );
   }
 
-  if (!store.businessUnits.some((b) => b.id === unit.id)) {
-    store.businessUnits.push(unit);
-    if (isNeonDbConfigured()) {
+  if (isNeonDbConfigured()) {
+    if (!(await neonBusinessUnitExists(unit.id))) {
       await neonAddBusinessUnit(unit);
-    } else {
-      saveStore(store);
     }
+  } else if (!store!.businessUnits.some((b) => b.id === unit.id)) {
+    store!.businessUnits.push(unit);
+    saveStore(store!);
   }
   return unit;
 }
@@ -1017,13 +1121,13 @@ export async function saveOwnPreferences(
   authHeader: string | undefined,
   rawPrefs: unknown,
 ): Promise<UserPreferences> {
-  const { store, authUser } = await authenticateBearerHeader(authHeader);
+  const { store, authUser } = await authenticateUserOnly(authHeader);
   const prefs = prefsSchema.parse(rawPrefs);
-  store.preferences[authUser.id] = prefs;
   if (isNeonDbConfigured()) {
     await neonSavePreferences(authUser.id, prefs);
   } else {
-    saveStore(store);
+    store!.preferences[authUser.id] = prefs;
+    saveStore(store!);
   }
   return prefs;
 }
