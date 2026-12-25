@@ -9,6 +9,7 @@ import {
   Settings,
   ShieldCheck,
   Star,
+  Tv,
 } from "lucide-react";
 
 import { usePortal } from "@/components/portal-provider";
@@ -37,6 +38,7 @@ const browse = [
   { title: "All Reports", to: "/reports", icon: FileBarChart },
   { title: "Favourites", to: "/favourites", icon: Star },
   { title: "Recently Viewed", to: "/recent", icon: Clock },
+  { title: "TV Slideshow", to: "/slideshow", icon: Tv },
 ] as const;
 
 const manage = [

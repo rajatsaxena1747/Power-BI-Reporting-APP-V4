@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { LayoutGrid, List, Search } from "lucide-react";
+import { LayoutGrid, List, Search, Tv } from "lucide-react";
 import { useState } from "react";
 
 import { EmptyState, PageHeader } from "@/components/page-header";
@@ -32,6 +32,18 @@ function Favourites() {
       <PageHeader
         title="Favourites"
         description="Reports you have starred, across all companies."
+        {...(reports.length
+          ? {
+              actions: (
+                <Button asChild variant="outline" size="sm" className="h-9">
+                  <Link to="/slideshow" search={{ source: "favourites", autostart: "1" }}>
+                    <Tv className="size-4" />
+                    TV mode
+                  </Link>
+                </Button>
+              ),
+            }
+          : {})}
       />
       {reports.length ? (
         <>
