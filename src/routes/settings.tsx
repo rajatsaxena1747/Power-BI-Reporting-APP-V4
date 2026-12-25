@@ -176,6 +176,35 @@ function SettingsPage() {
               </SelectContent>
             </Select>
           </div>
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor="settings-pinned-report">Pinned home report</Label>
+            <Select
+              value={p.defaultReportId || "__none__"}
+              onValueChange={(v) => {
+                const next = v === "__none__" ? "" : v;
+                p.setDefaultReportId(next);
+                toast.success(next ? "Home report pinned" : "Pinned report cleared");
+              }}
+              disabled={p.accessibleReports.length === 0}
+            >
+              <SelectTrigger id="settings-pinned-report" className="h-11 sm:h-9">
+                <SelectValue placeholder="None (show overview)" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__" className="min-h-[40px] sm:min-h-[32px]">
+                  None (show overview)
+                </SelectItem>
+                {p.accessibleReports.map((r) => (
+                  <SelectItem key={r.id} value={r.id} className="min-h-[40px] sm:min-h-[32px]">
+                    {r.name} · {p.companyName(r.companyId)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              Highlights your go-to daily briefing at the top of the Home page for one-click access.
+            </p>
+          </div>
         </div>
       </section>
 

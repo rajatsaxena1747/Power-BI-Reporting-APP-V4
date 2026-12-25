@@ -168,6 +168,7 @@ export interface UserPreferences {
   recentIds: string[];
   selectedCompanyId: string;
   selectedBusinessUnitId: string;
+  defaultReportId?: string;
 }
 
 export interface ReportViewCounter {

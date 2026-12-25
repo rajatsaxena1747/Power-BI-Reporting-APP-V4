@@ -21,8 +21,9 @@ import {
   Star,
   TriangleAlert,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { usePortal } from "@/components/portal-provider";
 import {
@@ -50,19 +51,27 @@ import { pageHead } from "@/lib/head";
 import type { Report } from "@/lib/portal-data";
 import { cn } from "@/lib/utils";
 
+const viewerSearchSchema = z.object({
+  page: z.string().optional(),
+});
+
 export const Route = createFileRoute("/reports/$reportId")({
+  validateSearch: viewerSearchSchema,
   head: () => pageHead("Report", "View an embedded Power BI report."),
   component: ReportViewer,
 });
 
 function ReportViewer() {
   const { reportId } = Route.useParams();
+  const { page: urlPage } = Route.useSearch();
+  const navigate = Route.useNavigate();
   const p = usePortal();
-  const { markViewed, recordReportView, verifyReportAccess } = p;
+  const { markViewed, recordReportView, verifyReportAccess, toggleFavourite } = p;
   const localReport = p.accessibleReports.find((r) => r.id === reportId);
   const frameRef = useRef<HTMLDivElement>(null);
   const pbiRef = useRef<PowerBiEmbedHandle>(null);
   const viewEventRef = useRef<{ reportId: string; viewId: string } | null>(null);
+  const initialPageAppliedRef = useRef<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [pbiReady, setPbiReady] = useState(false);
@@ -142,15 +151,83 @@ function ReportViewer() {
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
 
-  const toggleFullscreen = () => {
+  const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) void document.exitFullscreen();
     else void frameRef.current?.requestFullscreen();
-  };
+  }, []);
 
   useEffect(() => {
     setFiltersOpen(false);
     setDisplayMode("fitToPage");
+    initialPageAppliedRef.current = null;
   }, [reportId]);
+
+  useEffect(() => {
+    if (!pbiReady || pbiPages.names.length === 0) return;
+
+    // Restore page from ?page= URL param once per report load.
+    if (initialPageAppliedRef.current !== reportId) {
+      initialPageAppliedRef.current = reportId;
+      if (urlPage) {
+        const targetIndex = pbiPages.names.findIndex(
+          (name) => name.toLowerCase() === urlPage.trim().toLowerCase(),
+        );
+        const numericIndex = /^\d+$/.test(urlPage.trim()) ? Number(urlPage.trim()) - 1 : -1;
+        const resolved =
+          targetIndex >= 0
+            ? targetIndex
+            : numericIndex >= 0 && numericIndex < pbiPages.names.length
+              ? numericIndex
+              : -1;
+        if (resolved >= 0 && resolved !== pbiPages.activeIndex) {
+          void pbiRef.current?.setPageByIndex(resolved);
+          return;
+        }
+      }
+    }
+
+    const activeName = pbiPages.names[pbiPages.activeIndex];
+    if (activeName && activeName !== urlPage) {
+      void navigate({
+        to: ".",
+        replace: true,
+        search: { page: activeName },
+      });
+    }
+  }, [pbiReady, pbiPages, reportId, urlPage, navigate]);
+
+  useEffect(() => {
+    if (!available) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (key === "f") {
+        e.preventDefault();
+        toggleFullscreen();
+      } else if (key === "s") {
+        e.preventDefault();
+        toggleFavourite(reportId);
+      } else if (key === "[" && pbiReady && pbiPages.activeIndex > 0) {
+        e.preventDefault();
+        void pbiRef.current?.goToPage(-1);
+      } else if (key === "]" && pbiReady && pbiPages.activeIndex < pbiPages.names.length - 1) {
+        e.preventDefault();
+        void pbiRef.current?.goToPage(1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [available, pbiReady, pbiPages, reportId, toggleFullscreen, toggleFavourite]);
 
   const handleCopyLink = async () => {
     try {
@@ -368,12 +445,23 @@ function ReportViewer() {
                   </dd>
                 </div>
               </dl>
+              <p className="border-t pt-2.5 text-[11px] text-muted-foreground">
+                Shortcuts: <kbd className="rounded border px-1 font-mono">F</kbd> fullscreen ·{" "}
+                <kbd className="rounded border px-1 font-mono">S</kbd> star ·{" "}
+                <kbd className="rounded border px-1 font-mono">[</kbd>{" "}
+                <kbd className="rounded border px-1 font-mono">]</kbd> pages
+              </p>
             </PopoverContent>
           </Popover>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm" className="h-9 shrink-0 whitespace-nowrap md:h-8">
                 Switch report
+                {related.length > 1 ? (
+                  <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] tabular-nums text-muted-foreground">
+                    {related.length}
+                  </span>
+                ) : null}
                 <ChevronDown className="size-4" />
               </Button>
             </DropdownMenuTrigger>

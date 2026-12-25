@@ -35,12 +35,16 @@ import {
   adminAddBusinessUnitFn,
   adminAddCompanyFn,
   adminCreateUserFn,
+  adminDeleteBusinessUnitFn,
   adminDeleteCategoryFn,
+  adminDeleteCompanyFn,
   adminDeleteReportFn,
   adminDeleteUserFn,
   adminGenerateAccountLinkFn,
   adminSaveCategoryFn,
   adminSaveReportFn,
+  adminUpdateBusinessUnitFn,
+  adminUpdateCompanyFn,
   adminUpdateUserFn,
   claimInitialSuperAdminFn,
   getBootstrapStatusFn,
@@ -93,6 +97,7 @@ interface PortalContextValue {
   selectedBusinessUnitId: string;
   favouriteIds: string[];
   recentIds: string[];
+  defaultReportId: string;
   /** Active reports the authenticated user is authorized to open, across permitted companies. */
   accessibleReports: Report[];
   /** Authorized reports for the selected company and business unit. */
@@ -123,10 +128,15 @@ interface PortalContextValue {
   toggleFavourite: (reportId: string) => void;
   markViewed: (reportId: string) => void;
   clearRecent: () => void;
+  setDefaultReportId: (reportId: string) => void;
   saveReport: (report: Report) => Promise<void>;
   deleteReport: (reportId: string) => Promise<void>;
   addCompany: (company: Company) => Promise<void>;
+  updateCompany: (company: Company) => Promise<void>;
+  deleteCompany: (companyId: string) => Promise<void>;
   addBusinessUnit: (unit: BusinessUnit) => Promise<void>;
+  updateBusinessUnit: (input: { id: string; name: string }) => Promise<void>;
+  deleteBusinessUnit: (unitId: string) => Promise<void>;
   saveCategory: (category: Category) => Promise<void>;
   deleteCategory: (categoryId: string) => Promise<void>;
   createUser: (input: CreatePortalUserInput) => Promise<{ invited: boolean; accountPath: string }>;
@@ -185,6 +195,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
   const [selectedBusinessUnitId, setSelectedBusinessUnitId] = useState<string>(ALL_BUSINESS_UNITS);
   const [favouriteIds, setFavouriteIds] = useState<string[]>([]);
   const [recentIds, setRecentIds] = useState<string[]>([]);
+  const [defaultReportId, setDefaultReportIdState] = useState<string>("");
 
   // Access token is kept strictly in React memory (never persisted in localStorage/sessionStorage).
   const accessTokenRef = useRef<string | null>(null);
@@ -222,6 +233,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       setSelectedBusinessUnitId(ALL_BUSINESS_UNITS);
       setFavouriteIds([]);
       setRecentIds([]);
+      setDefaultReportIdState("");
       setDeniedMessage(message);
       setAuthStatus(nextStatus);
     },
@@ -276,6 +288,10 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       const validReportIds = new Set(nextReports.map((r) => r.id));
       const nextFavourites = (prefs?.favouriteIds ?? []).filter((id) => validReportIds.has(id));
       const nextRecent = (prefs?.recentIds ?? []).filter((id) => validReportIds.has(id));
+      const nextDefaultReportId =
+        prefs?.defaultReportId && validReportIds.has(prefs.defaultReportId)
+          ? prefs.defaultReportId
+          : "";
 
       clearPendingPrefsSave();
       prefsReadyRef.current = false;
@@ -290,6 +306,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       setSelectedBusinessUnitId(nextUnitId);
       setFavouriteIds(nextFavourites);
       setRecentIds(nextRecent);
+      setDefaultReportIdState(nextDefaultReportId);
       setDeniedMessage(null);
       setAuthStatus("authenticated");
       queueMicrotask(() => {
@@ -442,6 +459,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       recentIds,
       selectedCompanyId,
       selectedBusinessUnitId,
+      ...(defaultReportId ? { defaultReportId } : {}),
     });
   }, [
     authStatus,
@@ -450,6 +468,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     recentIds,
     selectedCompanyId,
     selectedBusinessUnitId,
+    defaultReportId,
     persistPrefs,
   ]);
 
@@ -620,6 +639,9 @@ export function PortalProvider({ children }: { children: ReactNode }) {
   );
 
   const clearRecent = useCallback(() => setRecentIds([]), []);
+  const setDefaultReportId = useCallback((reportId: string) => {
+    setDefaultReportIdState(reportId.trim());
+  }, []);
 
   const saveReport = useCallback(
     async (report: Report) => {
@@ -647,6 +669,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       setReports((prev) => prev.filter((r) => r.id !== reportId));
       setFavouriteIds((prev) => prev.filter((id) => id !== reportId));
       setRecentIds((prev) => prev.filter((id) => id !== reportId));
+      setDefaultReportIdState((prev) => (prev === reportId ? "" : prev));
       setUsers((prev) =>
         prev.map((u) => ({ ...u, reportIds: u.reportIds.filter((id) => id !== reportId) })),
       );
@@ -668,6 +691,38 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     [callWithAuth],
   );
 
+  const updateCompany = useCallback(
+    async (company: Company) => {
+      const res = await callWithAuth((token) =>
+        adminUpdateCompanyFn({
+          headers: { Authorization: `Bearer ${token}` },
+          data: company,
+        }),
+      );
+      if (!res.ok) throw new Error(res.error);
+      setCompanies((prev) => prev.map((c) => (c.id === res.data.id ? res.data : c)));
+    },
+    [callWithAuth],
+  );
+
+  const deleteCompany = useCallback(
+    async (companyId: string) => {
+      const res = await callWithAuth((token) =>
+        adminDeleteCompanyFn({
+          headers: { Authorization: `Bearer ${token}` },
+          data: { companyId },
+        }),
+      );
+      if (!res.ok) throw new Error(res.error);
+      setCompanies((prev) => {
+        const next = prev.filter((c) => c.id !== companyId);
+        setSelectedCompanyId((curr) => (curr === companyId ? (next[0]?.id ?? "") : curr));
+        return next;
+      });
+    },
+    [callWithAuth],
+  );
+
   const addBusinessUnit = useCallback(
     async (unit: BusinessUnit) => {
       const res = await callWithAuth((token) =>
@@ -678,6 +733,35 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       );
       if (!res.ok) throw new Error(res.error);
       setBusinessUnits((prev) => [...prev, res.data]);
+    },
+    [callWithAuth],
+  );
+
+  const updateBusinessUnit = useCallback(
+    async (input: { id: string; name: string }) => {
+      const res = await callWithAuth((token) =>
+        adminUpdateBusinessUnitFn({
+          headers: { Authorization: `Bearer ${token}` },
+          data: input,
+        }),
+      );
+      if (!res.ok) throw new Error(res.error);
+      setBusinessUnits((prev) => prev.map((b) => (b.id === res.data.id ? res.data : b)));
+    },
+    [callWithAuth],
+  );
+
+  const deleteBusinessUnit = useCallback(
+    async (unitId: string) => {
+      const res = await callWithAuth((token) =>
+        adminDeleteBusinessUnitFn({
+          headers: { Authorization: `Bearer ${token}` },
+          data: { unitId },
+        }),
+      );
+      if (!res.ok) throw new Error(res.error);
+      setBusinessUnits((prev) => prev.filter((b) => b.id !== unitId));
+      setSelectedBusinessUnitId((curr) => (curr === unitId ? ALL_BUSINESS_UNITS : curr));
     },
     [callWithAuth],
   );
@@ -799,6 +883,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       selectedBusinessUnitId,
       favouriteIds,
       recentIds,
+      defaultReportId,
       accessibleReports,
       scopedReports,
       companyName: (id) => companyNameMap.get(id) ?? id,
@@ -819,10 +904,15 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       toggleFavourite,
       markViewed,
       clearRecent,
+      setDefaultReportId,
       saveReport,
       deleteReport,
       addCompany,
+      updateCompany,
+      deleteCompany,
       addBusinessUnit,
+      updateBusinessUnit,
+      deleteBusinessUnit,
       saveCategory,
       deleteCategory,
       createUser,
@@ -844,6 +934,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     selectedBusinessUnitId,
     favouriteIds,
     recentIds,
+    defaultReportId,
     claimInitialSuperAdmin,
     signIn,
     signOut,
@@ -857,10 +948,15 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     toggleFavourite,
     markViewed,
     clearRecent,
+    setDefaultReportId,
     saveReport,
     deleteReport,
     addCompany,
+    updateCompany,
+    deleteCompany,
     addBusinessUnit,
+    updateBusinessUnit,
+    deleteBusinessUnit,
     saveCategory,
     deleteCategory,
     createUser,

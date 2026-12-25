@@ -1,9 +1,19 @@
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Copy, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { CheckList } from "@/components/admin/check-list";
 import { usePortal } from "@/components/portal-provider";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,6 +50,12 @@ import { cn } from "@/lib/utils";
 export function ReportsTab() {
   const p = usePortal();
   const [editing, setEditing] = useState<Report | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Report | null>(null);
+  const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "hidden" | "unconfigured">(
+    "all",
+  );
 
   const startNew = () =>
     setEditing({
@@ -58,16 +74,29 @@ export function ReportsTab() {
       addedAt: "",
     });
 
+  const duplicateReport = (r: Report) =>
+    setEditing({
+      ...r,
+      id: "",
+      name: `${r.name} (Copy)`.slice(0, 100),
+      businessUnitIds: [...r.businessUnitIds],
+      visibleRoles: [...r.visibleRoles],
+      addedAt: "",
+    });
+
   const handleToggleActive = (r: Report, active: boolean) => {
     void p.saveReport({ ...r, active }).catch((err) => {
       toast.error(err instanceof Error ? err.message : "Could not update report");
     });
   };
 
-  const handleDelete = (r: Report) => {
+  const confirmDelete = () => {
+    if (!pendingDelete) return;
+    const target = pendingDelete;
+    setPendingDelete(null);
     void p
-      .deleteReport(r.id)
-      .then(() => toast.success(`${r.name} deleted`))
+      .deleteReport(target.id)
+      .then(() => toast.success(`${target.name} deleted`))
       .catch((err) => {
         toast.error(err instanceof Error ? err.message : "Could not delete report");
       });
@@ -80,11 +109,35 @@ export function ReportsTab() {
         ? "Public link"
         : "Not configured";
 
+  const term = search.trim().toLowerCase();
+  const filtered = p.reports.filter((r) => {
+    if (categoryFilter !== "all" && r.categoryId !== categoryFilter) return false;
+    if (statusFilter === "active" && !r.active) return false;
+    if (statusFilter === "hidden" && r.active) return false;
+    if (
+      statusFilter === "unconfigured" &&
+      ((r.workspaceId && r.powerBiReportId) || r.publicEmbedUrl)
+    ) {
+      return false;
+    }
+    if (!term) return true;
+    return (
+      r.name.toLowerCase().includes(term) ||
+      r.description.toLowerCase().includes(term) ||
+      p.categoryName(r.categoryId).toLowerCase().includes(term) ||
+      p.companyName(r.companyId).toLowerCase().includes(term)
+    );
+  });
+
+  const hasFilters = Boolean(term || categoryFilter !== "all" || statusFilter !== "all");
+
   return (
     <div>
       <div className="mb-3 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
         <p className="text-sm tabular-nums text-muted-foreground">
-          {p.reports.length} reports in your authorized scope.
+          {filtered.length === p.reports.length
+            ? `${p.reports.length} reports in your authorized scope.`
+            : `Showing ${filtered.length} of ${p.reports.length} reports.`}
         </p>
         <Button onClick={startNew} className="h-11 w-full sm:h-9 sm:w-auto">
           <Plus className="size-4" />
@@ -92,70 +145,143 @@ export function ReportsTab() {
         </Button>
       </div>
 
+      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="relative min-w-0 flex-1 sm:max-w-xs">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            aria-label="Search admin reports"
+            placeholder="Search reports…"
+            className="h-10 pl-9 text-sm sm:h-9"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+          <SelectTrigger aria-label="Filter by category" className="h-10 sm:h-9 sm:w-48">
+            <SelectValue placeholder="All categories" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All categories</SelectItem>
+            {p.categories.map((c) => (
+              <SelectItem key={c.id} value={c.id}>
+                {c.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
+          value={statusFilter}
+          onValueChange={(v) => setStatusFilter(v as "all" | "active" | "hidden" | "unconfigured")}
+        >
+          <SelectTrigger aria-label="Filter by status" className="h-10 sm:h-9 sm:w-44">
+            <SelectValue placeholder="All statuses" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All statuses</SelectItem>
+            <SelectItem value="active">Active</SelectItem>
+            <SelectItem value="hidden">Hidden</SelectItem>
+            <SelectItem value="unconfigured">Not configured</SelectItem>
+          </SelectContent>
+        </Select>
+        {hasFilters ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-9"
+            onClick={() => {
+              setSearch("");
+              setCategoryFilter("all");
+              setStatusFilter("all");
+            }}
+          >
+            Reset
+          </Button>
+        ) : null}
+      </div>
+
       {/* Mobile card list */}
       <div className="space-y-3 md:hidden">
-        {p.reports.map((r) => {
-          const Icon = reportIcon(r);
-          const units = r.businessUnitIds.map((id) => p.businessUnitName(id)).join(", ") || "—";
-          return (
-            <article key={r.id} className="rounded-xl border bg-card p-3.5 shadow-(--shadow-card)">
-              <div className="flex items-start gap-3">
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">
-                  <Icon className="size-4.5" />
+        {filtered.length === 0 ? (
+          <div className="rounded-xl border border-dashed bg-muted/40 px-5 py-8 text-center text-sm text-muted-foreground">
+            No reports match your filters.
+          </div>
+        ) : (
+          filtered.map((r) => {
+            const Icon = reportIcon(r);
+            const units = r.businessUnitIds.map((id) => p.businessUnitName(id)).join(", ") || "—";
+            return (
+              <article
+                key={r.id}
+                className="rounded-xl border bg-card p-3.5 shadow-(--shadow-card)"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">
+                    <Icon className="size-4.5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[15px] font-semibold text-foreground">{r.name}</p>
+                    <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                      {p.categoryName(r.categoryId)} · {p.companyName(r.companyId)}
+                    </p>
+                    <p className="mt-0.5 truncate text-xs text-muted-foreground/80">
+                      {units} ·{" "}
+                      <span
+                        className={cn(
+                          r.workspaceId && r.powerBiReportId
+                            ? "font-medium text-primary"
+                            : "text-muted-foreground",
+                        )}
+                      >
+                        {configLabel(r)}
+                      </span>
+                    </p>
+                  </div>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[15px] font-semibold text-foreground">{r.name}</p>
-                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                    {p.categoryName(r.categoryId)} · {p.companyName(r.companyId)}
-                  </p>
-                  <p className="mt-0.5 truncate text-xs text-muted-foreground/80">
-                    {units} ·{" "}
-                    <span
-                      className={cn(
-                        r.workspaceId && r.powerBiReportId
-                          ? "font-medium text-primary"
-                          : "text-muted-foreground",
-                      )}
+                <div className="mt-3 flex items-center justify-between gap-2 border-t pt-2.5">
+                  <label className="flex min-h-[36px] items-center gap-2 text-xs font-medium text-foreground">
+                    <Switch
+                      checked={r.active}
+                      aria-label={`${r.name} active`}
+                      onCheckedChange={(active) => handleToggleActive(r, active)}
+                    />
+                    {r.active ? "Active" : "Hidden"}
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-9"
+                      aria-label={`Duplicate ${r.name}`}
+                      title="Duplicate report"
+                      onClick={() => duplicateReport(r)}
                     >
-                      {configLabel(r)}
-                    </span>
-                  </p>
+                      <Copy className="size-4" />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-9 px-3"
+                      aria-label={`Edit ${r.name}`}
+                      onClick={() => setEditing(r)}
+                    >
+                      <Pencil className="size-3.5" />
+                      Edit
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-9"
+                      aria-label={`Delete ${r.name}`}
+                      onClick={() => setPendingDelete(r)}
+                    >
+                      <Trash2 className="size-4 text-destructive" />
+                    </Button>
+                  </div>
                 </div>
-              </div>
-              <div className="mt-3 flex items-center justify-between gap-2 border-t pt-2.5">
-                <label className="flex min-h-[36px] items-center gap-2 text-xs font-medium text-foreground">
-                  <Switch
-                    checked={r.active}
-                    aria-label={`${r.name} active`}
-                    onCheckedChange={(active) => handleToggleActive(r, active)}
-                  />
-                  {r.active ? "Active" : "Hidden"}
-                </label>
-                <div className="flex items-center gap-1">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-9 px-3"
-                    aria-label={`Edit ${r.name}`}
-                    onClick={() => setEditing(r)}
-                  >
-                    <Pencil className="size-3.5" />
-                    Edit
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-9"
-                    aria-label={`Delete ${r.name}`}
-                    onClick={() => handleDelete(r)}
-                  >
-                    <Trash2 className="size-4 text-destructive" />
-                  </Button>
-                </div>
-              </div>
-            </article>
-          );
-        })}
+              </article>
+            );
+          })
+        )}
       </div>
 
       {/* Desktop table */}
@@ -173,71 +299,117 @@ export function ReportsTab() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {p.reports.map((r) => {
-              const Icon = reportIcon(r);
-              return (
-                <TableRow key={r.id}>
-                  <TableCell className="font-medium">
-                    <span className="inline-flex items-center gap-2">
-                      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-accent text-accent-foreground">
-                        <Icon className="size-3.5" />
+            {filtered.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">
+                  No reports match your filters.
+                </TableCell>
+              </TableRow>
+            ) : (
+              filtered.map((r) => {
+                const Icon = reportIcon(r);
+                return (
+                  <TableRow key={r.id}>
+                    <TableCell className="font-medium">
+                      <span className="inline-flex items-center gap-2">
+                        <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-accent text-accent-foreground">
+                          <Icon className="size-3.5" />
+                        </span>
+                        {r.name}
                       </span>
-                      {r.name}
-                    </span>
-                  </TableCell>
-                  <TableCell>{p.categoryName(r.categoryId)}</TableCell>
-                  <TableCell>{p.companyName(r.companyId)}</TableCell>
-                  <TableCell>
-                    {r.businessUnitIds.map((id) => p.businessUnitName(id)).join(", ") || "—"}
-                  </TableCell>
-                  <TableCell>
-                    <Badge
-                      variant={
-                        r.workspaceId && r.powerBiReportId
-                          ? "default"
-                          : r.publicEmbedUrl
-                            ? "secondary"
-                            : "outline"
-                      }
-                      className="font-normal"
-                    >
-                      {configLabel(r)}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>
-                    <Switch
-                      checked={r.active}
-                      aria-label={`${r.name} active`}
-                      onCheckedChange={(active) => handleToggleActive(r, active)}
-                    />
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Edit ${r.name}`}
-                      onClick={() => setEditing(r)}
-                    >
-                      <Pencil className="size-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Delete ${r.name}`}
-                      onClick={() => handleDelete(r)}
-                    >
-                      <Trash2 className="size-4 text-destructive" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
+                    </TableCell>
+                    <TableCell>{p.categoryName(r.categoryId)}</TableCell>
+                    <TableCell>{p.companyName(r.companyId)}</TableCell>
+                    <TableCell>
+                      {r.businessUnitIds.map((id) => p.businessUnitName(id)).join(", ") || "—"}
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={
+                          r.workspaceId && r.powerBiReportId
+                            ? "default"
+                            : r.publicEmbedUrl
+                              ? "secondary"
+                              : "outline"
+                        }
+                        className="font-normal"
+                      >
+                        {configLabel(r)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <Switch
+                        checked={r.active}
+                        aria-label={`${r.name} active`}
+                        onCheckedChange={(active) => handleToggleActive(r, active)}
+                      />
+                    </TableCell>
+                    <TableCell className="text-right whitespace-nowrap">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Duplicate ${r.name}`}
+                        title="Duplicate report"
+                        onClick={() => duplicateReport(r)}
+                      >
+                        <Copy className="size-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Edit ${r.name}`}
+                        title="Edit report"
+                        onClick={() => setEditing(r)}
+                      >
+                        <Pencil className="size-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Delete ${r.name}`}
+                        title="Delete report"
+                        onClick={() => setPendingDelete(r)}
+                      >
+                        <Trash2 className="size-4 text-destructive" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })
+            )}
           </TableBody>
         </Table>
       </div>
+
+      <AlertDialog
+        open={Boolean(pendingDelete)}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete report?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently removes “{pendingDelete?.name}” from the portal and clears it from
+              all users’ favourites, history, and explicit report assignments.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={confirmDelete}
+            >
+              Delete report
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {editing ? (
         <ReportDialog
-          key={editing.id || "new"}
+          key={editing.id || `new-${editing.name}`}
           initial={editing}
           onClose={() => setEditing(null)}
         />

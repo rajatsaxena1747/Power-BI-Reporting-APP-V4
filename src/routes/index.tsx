@@ -1,10 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
+  ArrowRight,
   Building2,
   ChevronRight,
   Clock,
   FileBarChart,
   Network,
+  Pin,
   Sparkles,
   Star,
 } from "lucide-react";
@@ -15,7 +17,7 @@ import { usePortal } from "@/components/portal-provider";
 import { PWAInstallBanner } from "@/components/pwa-install";
 import { ReportGrid } from "@/components/report-card";
 import { Button } from "@/components/ui/button";
-import { categoryTone } from "@/lib/category-icons";
+import { categoryTone, reportIcon } from "@/lib/category-icons";
 import { formatDisplayDate } from "@/lib/format-date";
 import { pageHead } from "@/lib/head";
 import { cn } from "@/lib/utils";
@@ -113,6 +115,10 @@ function Home() {
     .sort((a, b) => b.addedAt.localeCompare(a.addedAt))
     .slice(0, 4);
   const latest = newest[0];
+  const pinnedReport = p.defaultReportId
+    ? p.accessibleReports.find((r) => r.id === p.defaultReportId)
+    : undefined;
+  const PinnedIcon = pinnedReport ? reportIcon(pinnedReport) : FileBarChart;
   const populatedCategories = p.categories
     .map((c) => ({
       ...c,
@@ -168,6 +174,41 @@ function Home() {
           tabular
         />
       </div>
+
+      {pinnedReport ? (
+        <Link
+          to="/reports/$reportId"
+          params={{ reportId: pinnedReport.id }}
+          className="group mt-4 flex flex-col gap-3 rounded-xl border border-primary/25 bg-card p-4 shadow-(--shadow-card) transition-colors hover:border-primary/55 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex min-w-0 items-center gap-3.5">
+            <div
+              className={cn(
+                "flex size-11 shrink-0 items-center justify-center rounded-lg",
+                categoryTone(pinnedReport.categoryId).badge,
+              )}
+            >
+              <PinnedIcon className="size-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="inline-flex items-center gap-1 text-[11px] font-medium text-primary">
+                <Pin className="size-3" />
+                Pinned home report
+              </p>
+              <p className="truncate text-base font-semibold text-foreground">
+                {pinnedReport.name}
+              </p>
+              <p className="truncate text-xs text-muted-foreground">
+                {p.categoryName(pinnedReport.categoryId)} · {p.companyName(pinnedReport.companyId)}
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-primary transition-transform group-hover:translate-x-0.5">
+            Open report
+            <ArrowRight className="size-4" />
+          </span>
+        </Link>
+      ) : null}
 
       {populatedCategories.length > 0 ? (
         <div className="no-scrollbar -mx-4 mt-4 flex items-center gap-2 overflow-x-auto px-4 pb-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">

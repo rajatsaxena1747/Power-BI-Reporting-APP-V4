@@ -1,10 +1,20 @@
-import { Check, Copy, KeyRound, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Check, Copy, KeyRound, Loader2, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { CheckList } from "@/components/admin/check-list";
 import { usePortal } from "@/components/portal-provider";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,9 +49,13 @@ import { cn } from "@/lib/utils";
 export function UsersTab() {
   const p = usePortal();
   const [editing, setEditing] = useState<PortalUser | null>(null);
+  const [pendingDeactivate, setPendingDeactivate] = useState<PortalUser | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [issuedLink, setIssuedLink] = useState<{ email: string; url: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
 
   const startNew = () =>
     setEditing({
@@ -85,17 +99,34 @@ export function UsersTab() {
     }
   };
 
-  const handleDeactivate = async (u: PortalUser) => {
-    setBusyId(u.id);
+  const confirmDeactivate = async () => {
+    if (!pendingDeactivate) return;
+    const target = pendingDeactivate;
+    setPendingDeactivate(null);
+    setBusyId(target.id);
     try {
-      await p.deleteUser(u.id);
-      toast.success(`${u.name} deactivated`);
+      await p.deleteUser(target.id);
+      toast.success(`${target.name} deactivated`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not deactivate user");
     } finally {
       setBusyId(null);
     }
   };
+
+  const term = search.trim().toLowerCase();
+  const filtered = p.users.filter((u) => {
+    if (roleFilter !== "all" && u.role !== roleFilter) return false;
+    if (statusFilter === "active" && !u.isActive) return false;
+    if (statusFilter === "inactive" && u.isActive) return false;
+    if (!term) return true;
+    return (
+      u.name.toLowerCase().includes(term) ||
+      u.email.toLowerCase().includes(term) ||
+      u.role.toLowerCase().includes(term)
+    );
+  });
+  const hasFilters = Boolean(term || roleFilter !== "all" || statusFilter !== "all");
 
   return (
     <div>
@@ -109,6 +140,59 @@ export function UsersTab() {
           <Plus className="size-4" />
           Add user
         </Button>
+      </div>
+
+      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="relative min-w-0 flex-1 sm:max-w-xs">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            aria-label="Search users"
+            placeholder="Search by name or email…"
+            className="h-10 pl-9 text-sm sm:h-9"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <Select value={roleFilter} onValueChange={setRoleFilter}>
+          <SelectTrigger aria-label="Filter by role" className="h-10 sm:h-9 sm:w-52">
+            <SelectValue placeholder="All roles" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All roles</SelectItem>
+            {ROLES.map((r) => (
+              <SelectItem key={r} value={r}>
+                {r}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
+          value={statusFilter}
+          onValueChange={(v) => setStatusFilter(v as "all" | "active" | "inactive")}
+        >
+          <SelectTrigger aria-label="Filter by status" className="h-10 sm:h-9 sm:w-36">
+            <SelectValue placeholder="All statuses" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All statuses</SelectItem>
+            <SelectItem value="active">Active</SelectItem>
+            <SelectItem value="inactive">Inactive</SelectItem>
+          </SelectContent>
+        </Select>
+        {hasFilters ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-9"
+            onClick={() => {
+              setSearch("");
+              setRoleFilter("all");
+              setStatusFilter("all");
+            }}
+          >
+            Reset
+          </Button>
+        ) : null}
       </div>
 
       {issuedLink ? (
@@ -159,12 +243,12 @@ export function UsersTab() {
 
       {/* Mobile card list */}
       <div className="space-y-3 md:hidden">
-        {p.users.length === 0 ? (
+        {filtered.length === 0 ? (
           <div className="rounded-xl border border-dashed bg-muted/40 px-5 py-8 text-center text-sm text-muted-foreground">
-            No users found in your scope.
+            {hasFilters ? "No users match your filters." : "No users found in your scope."}
           </div>
         ) : (
-          p.users.map((u) => {
+          filtered.map((u) => {
             const isSelf = u.id === p.currentUser?.id;
             const lockedSuper = !p.isSuperAdmin && u.role === "Super Administrator";
             const companies = u.companyIds.map((id) => p.companyName(id)).join(", ") || "—";
@@ -223,9 +307,9 @@ export function UsersTab() {
                     variant="ghost"
                     size="icon"
                     className="size-9 shrink-0"
-                    disabled={isSelf || lockedSuper || busyId === u.id}
+                    disabled={isSelf || lockedSuper || !u.isActive || busyId === u.id}
                     aria-label={`Deactivate ${u.name}`}
-                    onClick={() => void handleDeactivate(u)}
+                    onClick={() => setPendingDeactivate(u)}
                   >
                     {busyId === u.id ? (
                       <Loader2 className="size-4 animate-spin" />
@@ -255,14 +339,14 @@ export function UsersTab() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {p.users.length === 0 ? (
+            {filtered.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">
-                  No users found in your scope.
+                  {hasFilters ? "No users match your filters." : "No users found in your scope."}
                 </TableCell>
               </TableRow>
             ) : (
-              p.users.map((u) => {
+              filtered.map((u) => {
                 const isSelf = u.id === p.currentUser?.id;
                 const lockedSuper = !p.isSuperAdmin && u.role === "Super Administrator";
                 return (
@@ -290,7 +374,7 @@ export function UsersTab() {
                     <TableCell className="tabular-nums">
                       {u.reportIds.length ? `${u.reportIds.length} assigned` : "By role"}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-right whitespace-nowrap">
                       <Button
                         variant="ghost"
                         size="icon"
@@ -313,9 +397,9 @@ export function UsersTab() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        disabled={isSelf || lockedSuper || busyId === u.id}
+                        disabled={isSelf || lockedSuper || !u.isActive || busyId === u.id}
                         aria-label={`Deactivate ${u.name}`}
-                        onClick={() => void handleDeactivate(u)}
+                        onClick={() => setPendingDeactivate(u)}
                       >
                         {busyId === u.id ? (
                           <Loader2 className="size-4 animate-spin" />
@@ -331,6 +415,33 @@ export function UsersTab() {
           </TableBody>
         </Table>
       </div>
+
+      <AlertDialog
+        open={Boolean(pendingDeactivate)}
+        onOpenChange={(open) => {
+          if (!open) setPendingDeactivate(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Deactivate user?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDeactivate?.name} ({pendingDeactivate?.email}) will immediately lose access to
+              the reporting portal. You can reactivate their account later by editing their profile.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => void confirmDeactivate()}
+            >
+              Deactivate user
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {editing ? (
         <UserDialog
           key={editing.id || "new"}
@@ -448,6 +559,45 @@ function UserDialog({
               />
             </div>
           </div>
+          {isNew && p.users.length > 0 ? (
+            <div className="rounded-lg border bg-muted/30 p-3">
+              <Label htmlFor="u-copy-perms" className="text-xs font-medium text-muted-foreground">
+                Copy permissions from an existing user (optional)
+              </Label>
+              <Select
+                value=""
+                onValueChange={(userId) => {
+                  const source = p.users.find((u) => u.id === userId);
+                  if (!source) return;
+                  const nextRole =
+                    !p.isSuperAdmin && source.role === "Super Administrator"
+                      ? form.role
+                      : source.role;
+                  set({
+                    role: nextRole,
+                    companyIds: [...source.companyIds],
+                    businessUnitIds: [...source.businessUnitIds],
+                    reportIds: [...source.reportIds],
+                  });
+                  toast.success(`Copied role and access from ${source.name}`);
+                }}
+                disabled={submitting}
+              >
+                <SelectTrigger id="u-copy-perms" className="mt-1.5 h-10 bg-background sm:h-9">
+                  <SelectValue placeholder="Choose a template user…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {p.users
+                    .filter((u) => p.isSuperAdmin || u.role !== "Super Administrator")
+                    .map((u) => (
+                      <SelectItem key={u.id} value={u.id}>
+                        {u.name} · {u.role}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="w-full max-w-xs space-y-1.5">
               <Label htmlFor="u-role">Role</Label>

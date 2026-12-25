@@ -160,6 +160,7 @@ export const saveOwnPreferencesFn = createServerFn({ method: "POST" })
       recentIds: z.array(z.string().trim().min(1)).max(24),
       selectedCompanyId: z.string().trim().max(120),
       selectedBusinessUnitId: z.string().trim().max(120),
+      defaultReportId: z.string().trim().max(120).optional(),
     }),
   )
   .handler(async ({ data }) => {
@@ -319,6 +320,58 @@ export const adminAddBusinessUnitFn = createServerFn({ method: "POST" })
       return { ok: true, data: added } as ServerResult<BusinessUnit>;
     } catch (err) {
       return toErrorResult<BusinessUnit>(err);
+    }
+  });
+
+export const adminUpdateCompanyFn = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.string().trim().min(1), name: z.string().trim().min(1).max(120) }))
+  .handler(async ({ data }) => {
+    try {
+      const authHeader = getRequestHeader("authorization");
+      const { adminUpdateCompany } = await import("@/server/portal.server");
+      const updated = await adminUpdateCompany(authHeader, data);
+      return { ok: true, data: updated } as ServerResult<Company>;
+    } catch (err) {
+      return toErrorResult<Company>(err);
+    }
+  });
+
+export const adminDeleteCompanyFn = createServerFn({ method: "POST" })
+  .validator(z.object({ companyId: z.string().trim().min(1) }))
+  .handler(async ({ data }) => {
+    try {
+      const authHeader = getRequestHeader("authorization");
+      const { adminDeleteCompany } = await import("@/server/portal.server");
+      await adminDeleteCompany(authHeader, data.companyId);
+      return { ok: true, data: true } as ServerResult<boolean>;
+    } catch (err) {
+      return toErrorResult<boolean>(err);
+    }
+  });
+
+export const adminUpdateBusinessUnitFn = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.string().trim().min(1), name: z.string().trim().min(1).max(60) }))
+  .handler(async ({ data }) => {
+    try {
+      const authHeader = getRequestHeader("authorization");
+      const { adminUpdateBusinessUnit } = await import("@/server/portal.server");
+      const updated = await adminUpdateBusinessUnit(authHeader, data);
+      return { ok: true, data: updated } as ServerResult<BusinessUnit>;
+    } catch (err) {
+      return toErrorResult<BusinessUnit>(err);
+    }
+  });
+
+export const adminDeleteBusinessUnitFn = createServerFn({ method: "POST" })
+  .validator(z.object({ unitId: z.string().trim().min(1) }))
+  .handler(async ({ data }) => {
+    try {
+      const authHeader = getRequestHeader("authorization");
+      const { adminDeleteBusinessUnit } = await import("@/server/portal.server");
+      await adminDeleteBusinessUnit(authHeader, data.unitId);
+      return { ok: true, data: true } as ServerResult<boolean>;
+    } catch (err) {
+      return toErrorResult<boolean>(err);
     }
   });
 

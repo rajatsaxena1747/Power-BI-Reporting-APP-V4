@@ -37,6 +37,15 @@ export function StructureTab() {
   const [unitName, setUnitName] = useState("");
   const [unitCompanyId, setUnitCompanyId] = useState(p.selectedCompanyId);
   const [categoryName, setCategoryName] = useState("");
+
+  const [editingCompanyId, setEditingCompanyId] = useState<string | null>(null);
+  const [editingCompanyName, setEditingCompanyName] = useState("");
+  const [busyCompanyId, setBusyCompanyId] = useState<string | null>(null);
+
+  const [editingUnitId, setEditingUnitId] = useState<string | null>(null);
+  const [editingUnitName, setEditingUnitName] = useState("");
+  const [busyUnitId, setBusyUnitId] = useState<string | null>(null);
+
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [editingCategoryName, setEditingCategoryName] = useState("");
   const [busyCategoryId, setBusyCategoryId] = useState<string | null>(null);
@@ -58,6 +67,46 @@ export function StructureTab() {
     }
   };
 
+  const submitRenameCompany = async (id: string) => {
+    const name = editingCompanyName.trim();
+    if (!name) return;
+    if (p.companies.some((c) => c.id !== id && c.name.toLowerCase() === name.toLowerCase())) {
+      toast.error("A company with this name already exists");
+      return;
+    }
+    setBusyCompanyId(id);
+    try {
+      await p.updateCompany({ id, name });
+      setEditingCompanyId(null);
+      setEditingCompanyName("");
+      toast.success("Company renamed");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not rename company");
+    } finally {
+      setBusyCompanyId(null);
+    }
+  };
+
+  const removeCompany = async (id: string, name: string) => {
+    const unitCount = p.businessUnits.filter((b) => b.companyId === id).length;
+    const reportCount = p.reports.filter((r) => r.companyId === id).length;
+    if (unitCount > 0 || reportCount > 0) {
+      toast.error(
+        `Remove ${unitCount} unit${unitCount === 1 ? "" : "s"} and ${reportCount} report${reportCount === 1 ? "" : "s"} from ${name} first`,
+      );
+      return;
+    }
+    setBusyCompanyId(id);
+    try {
+      await p.deleteCompany(id);
+      toast.success(`${name} deleted`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete company");
+    } finally {
+      setBusyCompanyId(null);
+    }
+  };
+
   const addUnit = async (e: FormEvent) => {
     e.preventDefault();
     const name = unitName.trim();
@@ -75,6 +124,49 @@ export function StructureTab() {
       toast.success(`${name} added`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not add business unit");
+    }
+  };
+
+  const submitRenameUnit = async (id: string, companyId: string) => {
+    const name = editingUnitName.trim();
+    if (!name) return;
+    const exists = p.businessUnits.some(
+      (b) =>
+        b.id !== id && b.companyId === companyId && b.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (exists) {
+      toast.error("This company already has a business unit with this name");
+      return;
+    }
+    setBusyUnitId(id);
+    try {
+      await p.updateBusinessUnit({ id, name });
+      setEditingUnitId(null);
+      setEditingUnitName("");
+      toast.success("Business unit renamed");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not rename business unit");
+    } finally {
+      setBusyUnitId(null);
+    }
+  };
+
+  const removeUnit = async (id: string, name: string) => {
+    const reportCount = p.reports.filter((r) => r.businessUnitIds.includes(id)).length;
+    if (reportCount > 0) {
+      toast.error(
+        `Remove ${name} from ${reportCount} report${reportCount === 1 ? "" : "s"} before deleting it`,
+      );
+      return;
+    }
+    setBusyUnitId(id);
+    try {
+      await p.deleteBusinessUnit(id);
+      toast.success(`${name} deleted`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete business unit");
+    } finally {
+      setBusyUnitId(null);
     }
   };
 
@@ -151,20 +243,204 @@ export function StructureTab() {
         <div className="space-y-3">
           {p.companies.map((c) => {
             const units = p.businessUnits.filter((b) => b.companyId === c.id);
+            const companyReports = p.reports.filter((r) => r.companyId === c.id).length;
+            const companyBusy = busyCompanyId === c.id;
+            const companyBlocked = units.length > 0 || companyReports > 0;
+            const isEditingCompany = editingCompanyId === c.id;
             return (
               <article key={c.id} className="rounded-xl border bg-card p-4 shadow-(--shadow-card)">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="flex min-w-0 items-center gap-2 text-base font-semibold text-foreground">
-                    <Building2 className="size-4 shrink-0 text-primary" />
-                    <span className="truncate">{c.name}</span>
-                  </h3>
-                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                    {units.length} {units.length === 1 ? "unit" : "units"}
-                  </span>
+                  {isEditingCompany ? (
+                    <form
+                      className="flex min-w-0 flex-1 items-center gap-1.5"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void submitRenameCompany(c.id);
+                      }}
+                    >
+                      <Input
+                        autoFocus
+                        maxLength={120}
+                        aria-label={`Rename ${c.name}`}
+                        value={editingCompanyName}
+                        onChange={(e) => setEditingCompanyName(e.target.value)}
+                        className="h-9 flex-1 text-sm"
+                        disabled={companyBusy}
+                      />
+                      <Button
+                        type="submit"
+                        size="icon"
+                        className="size-9 shrink-0"
+                        disabled={companyBusy || !editingCompanyName.trim()}
+                        aria-label="Save company name"
+                      >
+                        <Check className="size-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="size-9 shrink-0"
+                        disabled={companyBusy}
+                        onClick={() => {
+                          setEditingCompanyId(null);
+                          setEditingCompanyName("");
+                        }}
+                        aria-label="Cancel company rename"
+                      >
+                        <X className="size-4" />
+                      </Button>
+                    </form>
+                  ) : (
+                    <>
+                      <h3 className="flex min-w-0 items-center gap-2 text-base font-semibold text-foreground">
+                        <Building2 className="size-4 shrink-0 text-primary" />
+                        <span className="truncate">{c.name}</span>
+                      </h3>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <span className="mr-1 text-xs tabular-nums text-muted-foreground">
+                          {units.length} {units.length === 1 ? "unit" : "units"} · {companyReports}{" "}
+                          {companyReports === 1 ? "report" : "reports"}
+                        </span>
+                        {p.isSuperAdmin ? (
+                          <>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className="size-8 text-muted-foreground hover:text-foreground"
+                              aria-label={`Rename ${c.name}`}
+                              disabled={companyBusy}
+                              onClick={() => {
+                                setEditingCompanyId(c.id);
+                                setEditingCompanyName(c.name);
+                              }}
+                            >
+                              <Pencil className="size-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className="size-8 text-muted-foreground hover:text-destructive disabled:opacity-40"
+                              aria-label={`Delete ${c.name}`}
+                              title={
+                                companyBlocked
+                                  ? `Remove ${units.length} unit${units.length === 1 ? "" : "s"} and ${companyReports} report${companyReports === 1 ? "" : "s"} first`
+                                  : `Delete ${c.name}`
+                              }
+                              disabled={companyBusy || companyBlocked}
+                              onClick={() => void removeCompany(c.id, c.name)}
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          </>
+                        ) : null}
+                      </div>
+                    </>
+                  )}
                 </div>
-                <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
-                  {units.length ? units.map((b) => b.name).join(" · ") : "No business units yet."}
-                </p>
+
+                {units.length ? (
+                  <div className="mt-3 divide-y rounded-lg border">
+                    {units.map((unit) => {
+                      const unitReports = p.reports.filter((r) =>
+                        r.businessUnitIds.includes(unit.id),
+                      ).length;
+                      const isEditingUnit = editingUnitId === unit.id;
+                      const unitBusy = busyUnitId === unit.id;
+                      return (
+                        <div key={unit.id} className="flex items-center gap-2 px-3 py-2">
+                          {isEditingUnit ? (
+                            <form
+                              className="flex min-w-0 flex-1 items-center gap-1.5"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                void submitRenameUnit(unit.id, unit.companyId);
+                              }}
+                            >
+                              <Input
+                                autoFocus
+                                maxLength={60}
+                                aria-label={`Rename ${unit.name}`}
+                                value={editingUnitName}
+                                onChange={(e) => setEditingUnitName(e.target.value)}
+                                className="h-8 flex-1 text-sm"
+                                disabled={unitBusy}
+                              />
+                              <Button
+                                type="submit"
+                                size="icon"
+                                className="size-8 shrink-0"
+                                disabled={unitBusy || !editingUnitName.trim()}
+                                aria-label="Save business unit name"
+                              >
+                                <Check className="size-3.5" />
+                              </Button>
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                className="size-8 shrink-0"
+                                disabled={unitBusy}
+                                onClick={() => {
+                                  setEditingUnitId(null);
+                                  setEditingUnitName("");
+                                }}
+                                aria-label="Cancel unit rename"
+                              >
+                                <X className="size-3.5" />
+                              </Button>
+                            </form>
+                          ) : (
+                            <>
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm font-medium text-foreground">
+                                  {unit.name}
+                                </p>
+                                <p className="text-xs tabular-nums text-muted-foreground">
+                                  {unitReports} {unitReports === 1 ? "report" : "reports"}
+                                </p>
+                              </div>
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+                                aria-label={`Rename ${unit.name}`}
+                                disabled={unitBusy}
+                                onClick={() => {
+                                  setEditingUnitId(unit.id);
+                                  setEditingUnitName(unit.name);
+                                }}
+                              >
+                                <Pencil className="size-3.5" />
+                              </Button>
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                className="size-8 shrink-0 text-muted-foreground hover:text-destructive disabled:opacity-40"
+                                aria-label={`Delete ${unit.name}`}
+                                title={
+                                  unitReports > 0
+                                    ? `Remove from ${unitReports} report${unitReports === 1 ? "" : "s"} first`
+                                    : `Delete ${unit.name}`
+                                }
+                                disabled={unitBusy || unitReports > 0}
+                                onClick={() => void removeUnit(unit.id, unit.name)}
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="mt-2.5 text-sm text-muted-foreground">No business units yet.</p>
+                )}
               </article>
             );
           })}

@@ -158,8 +158,13 @@ async function runSchemaAndSeed(): Promise<void> {
       favourite_ids TEXT[] NOT NULL DEFAULT '{}',
       recent_ids TEXT[] NOT NULL DEFAULT '{}',
       selected_company_id TEXT NOT NULL DEFAULT '',
-      selected_business_unit_id TEXT NOT NULL DEFAULT 'all'
+      selected_business_unit_id TEXT NOT NULL DEFAULT 'all',
+      default_report_id TEXT NOT NULL DEFAULT ''
     )
+  `;
+  await sql`
+    ALTER TABLE portal_user_preferences
+      ADD COLUMN IF NOT EXISTS default_report_id TEXT NOT NULL DEFAULT ''
   `;
   await sql`
     CREATE TABLE IF NOT EXISTS portal_report_view_counts (
@@ -315,11 +320,13 @@ function mapUser(row: Record<string, unknown>): NeonStoredUser {
 }
 
 function mapPreferences(row: Record<string, unknown>): UserPreferences {
+  const defaultReportId = String(row["default_report_id"] ?? "");
   return {
     favouriteIds: Array.isArray(row["favourite_ids"]) ? row["favourite_ids"].map(String) : [],
     recentIds: Array.isArray(row["recent_ids"]) ? row["recent_ids"].map(String) : [],
     selectedCompanyId: String(row["selected_company_id"] ?? ""),
     selectedBusinessUnitId: String(row["selected_business_unit_id"] ?? ALL_BUSINESS_UNITS),
+    ...(defaultReportId ? { defaultReportId } : {}),
   };
 }
 
@@ -523,7 +530,7 @@ export async function neonLoadUserContextBundle(user: { id: string; role: Role }
         ORDER BY added_at ASC, name ASC
       `,
       sql`
-        SELECT favourite_ids, recent_ids, selected_company_id, selected_business_unit_id
+        SELECT favourite_ids, recent_ids, selected_company_id, selected_business_unit_id, default_report_id
         FROM portal_user_preferences
         WHERE user_id = ${user.id}
         LIMIT 1
@@ -663,7 +670,7 @@ export async function neonLoadSnapshot(): Promise<NeonPortalSnapshot> {
           ORDER BY name ASC
         `,
         sql`
-          SELECT user_id, favourite_ids, recent_ids, selected_company_id, selected_business_unit_id
+          SELECT user_id, favourite_ids, recent_ids, selected_company_id, selected_business_unit_id, default_report_id
           FROM portal_user_preferences
         `,
         sql`
@@ -679,12 +686,7 @@ export async function neonLoadSnapshot(): Promise<NeonPortalSnapshot> {
     const preferences: Record<string, UserPreferences> = {};
     for (const row of prefRows as Array<Record<string, unknown>>) {
       const userId = String(row["user_id"]);
-      preferences[userId] = {
-        favouriteIds: Array.isArray(row["favourite_ids"]) ? row["favourite_ids"].map(String) : [],
-        recentIds: Array.isArray(row["recent_ids"]) ? row["recent_ids"].map(String) : [],
-        selectedCompanyId: String(row["selected_company_id"] ?? ""),
-        selectedBusinessUnitId: String(row["selected_business_unit_id"] ?? ALL_BUSINESS_UNITS),
-      };
+      preferences[userId] = mapPreferences(row);
     }
 
     const reportViewCounts: Record<string, ReportViewCounter> = {};
@@ -879,6 +881,57 @@ export async function neonAddCompany(company: Company): Promise<void> {
   }
 }
 
+export async function neonUpdateCompany(company: Company): Promise<void> {
+  try {
+    const sql = await ensureSchema();
+    await sql`
+      UPDATE portal_companies SET name = ${company.name} WHERE id = ${company.id}
+    `;
+  } catch (err) {
+    throw sanitizeDbError("update company", err);
+  }
+}
+
+export async function neonCountBusinessUnitsInCompany(companyId: string): Promise<number> {
+  try {
+    const sql = await ensureSchema();
+    const rows = (await sql`
+      SELECT COUNT(*)::int AS count FROM portal_business_units WHERE company_id = ${companyId}
+    `) as Array<{ count: number }>;
+    return Number(rows[0]?.count ?? 0);
+  } catch (err) {
+    throw sanitizeDbError("count business units in company", err);
+  }
+}
+
+export async function neonCountReportsInCompany(companyId: string): Promise<number> {
+  try {
+    const sql = await ensureSchema();
+    const rows = (await sql`
+      SELECT COUNT(*)::int AS count FROM portal_reports WHERE company_id = ${companyId}
+    `) as Array<{ count: number }>;
+    return Number(rows[0]?.count ?? 0);
+  } catch (err) {
+    throw sanitizeDbError("count reports in company", err);
+  }
+}
+
+export async function neonDeleteCompany(companyId: string): Promise<void> {
+  try {
+    const sql = await ensureSchema();
+    await sql`
+      DELETE FROM portal_companies WHERE id = ${companyId}
+    `;
+    await sql`
+      UPDATE portal_users
+      SET company_ids = array_remove(company_ids, ${companyId})
+      WHERE ${companyId} = ANY(company_ids)
+    `;
+  } catch (err) {
+    throw sanitizeDbError("delete company", err);
+  }
+}
+
 export async function neonAddBusinessUnit(unit: BusinessUnit): Promise<void> {
   try {
     const sql = await ensureSchema();
@@ -892,22 +945,77 @@ export async function neonAddBusinessUnit(unit: BusinessUnit): Promise<void> {
   }
 }
 
+export async function neonFindBusinessUnitById(unitId: string): Promise<BusinessUnit | null> {
+  try {
+    const sql = await ensureSchema();
+    const rows = (await sql`
+      SELECT id, company_id, name FROM portal_business_units WHERE id = ${unitId} LIMIT 1
+    `) as Array<Record<string, unknown>>;
+    const row = rows[0];
+    return row ? mapBusinessUnit(row) : null;
+  } catch (err) {
+    throw sanitizeDbError("find business unit", err);
+  }
+}
+
+export async function neonUpdateBusinessUnit(unit: BusinessUnit): Promise<void> {
+  try {
+    const sql = await ensureSchema();
+    await sql`
+      UPDATE portal_business_units
+      SET name = ${unit.name}
+      WHERE id = ${unit.id}
+    `;
+  } catch (err) {
+    throw sanitizeDbError("update business unit", err);
+  }
+}
+
+export async function neonCountReportsInBusinessUnit(unitId: string): Promise<number> {
+  try {
+    const sql = await ensureSchema();
+    const rows = (await sql`
+      SELECT COUNT(*)::int AS count FROM portal_reports WHERE ${unitId} = ANY(business_unit_ids)
+    `) as Array<{ count: number }>;
+    return Number(rows[0]?.count ?? 0);
+  } catch (err) {
+    throw sanitizeDbError("count reports in business unit", err);
+  }
+}
+
+export async function neonDeleteBusinessUnit(unitId: string): Promise<void> {
+  try {
+    const sql = await ensureSchema();
+    await sql`
+      DELETE FROM portal_business_units WHERE id = ${unitId}
+    `;
+    await sql`
+      UPDATE portal_users
+      SET business_unit_ids = array_remove(business_unit_ids, ${unitId})
+      WHERE ${unitId} = ANY(business_unit_ids)
+    `;
+  } catch (err) {
+    throw sanitizeDbError("delete business unit", err);
+  }
+}
+
 export async function neonSavePreferences(userId: string, prefs: UserPreferences): Promise<void> {
   try {
     const sql = await ensureSchema();
     await sql`
       INSERT INTO portal_user_preferences (
-        user_id, favourite_ids, recent_ids, selected_company_id, selected_business_unit_id
+        user_id, favourite_ids, recent_ids, selected_company_id, selected_business_unit_id, default_report_id
       )
       VALUES (
         ${userId}, ${prefs.favouriteIds}, ${prefs.recentIds},
-        ${prefs.selectedCompanyId}, ${prefs.selectedBusinessUnitId}
+        ${prefs.selectedCompanyId}, ${prefs.selectedBusinessUnitId}, ${prefs.defaultReportId ?? ""}
       )
       ON CONFLICT (user_id) DO UPDATE SET
         favourite_ids = EXCLUDED.favourite_ids,
         recent_ids = EXCLUDED.recent_ids,
         selected_company_id = EXCLUDED.selected_company_id,
-        selected_business_unit_id = EXCLUDED.selected_business_unit_id
+        selected_business_unit_id = EXCLUDED.selected_business_unit_id,
+        default_report_id = EXCLUDED.default_report_id
     `;
   } catch (err) {
     throw sanitizeDbError("save preferences", err);

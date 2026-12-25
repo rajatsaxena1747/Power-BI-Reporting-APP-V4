@@ -13,11 +13,17 @@ import {
   neonBusinessUnitExists,
   neonClaimInitialSuperAdmin,
   neonCompanyExists,
+  neonCountBusinessUnitsInCompany,
+  neonCountReportsInBusinessUnit,
   neonCountReportsInCategory,
+  neonCountReportsInCompany,
   neonCountUsers,
   neonDeactivateUser,
+  neonDeleteBusinessUnit,
   neonDeleteCategory,
+  neonDeleteCompany,
   neonDeleteReport,
+  neonFindBusinessUnitById,
   neonFindReportById,
   neonFindUserById,
   neonFindUserCandidatesForIdentity,
@@ -31,6 +37,8 @@ import {
   neonRecordReportView,
   neonSaveCategory,
   neonSavePreferences,
+  neonUpdateBusinessUnit,
+  neonUpdateCompany,
   neonUpdateUser,
   neonUpsertReport,
   neonUserExistsByEmail,
@@ -1221,11 +1229,240 @@ export async function adminDeleteCategory(
   }
 }
 
+export async function adminUpdateCompany(
+  authHeader: string | undefined,
+  rawCompany: unknown,
+): Promise<Company> {
+  const { store, authUser: caller } = await authenticateUserOnly(authHeader);
+  assertAdmin(caller);
+  if (caller.role !== "Super Administrator") {
+    throw new PortalAuthError("Only Super Administrators can rename companies.", 403, "FORBIDDEN");
+  }
+  const company = z
+    .object({ id: z.string().trim().min(1), name: z.string().trim().min(1).max(120) })
+    .parse(rawCompany);
+  const normalizedName = company.name.toLowerCase();
+
+  if (isNeonDbConfigured()) {
+    const companies = await neonLoadCompanies();
+    if (!companies.some((c) => c.id === company.id)) {
+      throw new PortalAuthError("Company not found.", 404, "COMPANY_NOT_FOUND");
+    }
+    if (companies.some((c) => c.id !== company.id && c.name.toLowerCase() === normalizedName)) {
+      throw new PortalAuthError("A company with this name already exists.", 409, "DUPLICATE_NAME");
+    }
+    await neonUpdateCompany(company);
+  } else {
+    const localStore = store!;
+    if (!localStore.companies.some((c) => c.id === company.id)) {
+      throw new PortalAuthError("Company not found.", 404, "COMPANY_NOT_FOUND");
+    }
+    if (
+      localStore.companies.some(
+        (c) => c.id !== company.id && c.name.toLowerCase() === normalizedName,
+      )
+    ) {
+      throw new PortalAuthError("A company with this name already exists.", 409, "DUPLICATE_NAME");
+    }
+    localStore.companies = localStore.companies.map((c) => (c.id === company.id ? company : c));
+    saveStore(localStore);
+  }
+  return company;
+}
+
+export async function adminDeleteCompany(
+  authHeader: string | undefined,
+  companyId: string,
+): Promise<void> {
+  const { store, authUser: caller } = await authenticateUserOnly(authHeader);
+  assertAdmin(caller);
+  if (caller.role !== "Super Administrator") {
+    throw new PortalAuthError("Only Super Administrators can delete companies.", 403, "FORBIDDEN");
+  }
+  const id = companyId.trim();
+  if (!id) {
+    throw new PortalAuthError("Company ID is required.", 400, "VALIDATION_ERROR");
+  }
+
+  if (isNeonDbConfigured()) {
+    const [unitCount, reportCount] = await Promise.all([
+      neonCountBusinessUnitsInCompany(id),
+      neonCountReportsInCompany(id),
+    ]);
+    if (unitCount > 0 || reportCount > 0) {
+      throw new PortalAuthError(
+        `Remove or reassign ${unitCount} unit${unitCount === 1 ? "" : "s"} and ${reportCount} report${reportCount === 1 ? "" : "s"} before deleting this company.`,
+        400,
+        "COMPANY_IN_USE",
+      );
+    }
+    await neonDeleteCompany(id);
+  } else {
+    const localStore = store!;
+    const unitCount = localStore.businessUnits.filter((b) => b.companyId === id).length;
+    const reportCount = localStore.reports.filter((r) => r.companyId === id).length;
+    if (unitCount > 0 || reportCount > 0) {
+      throw new PortalAuthError(
+        `Remove or reassign ${unitCount} unit${unitCount === 1 ? "" : "s"} and ${reportCount} report${reportCount === 1 ? "" : "s"} before deleting this company.`,
+        400,
+        "COMPANY_IN_USE",
+      );
+    }
+    localStore.companies = localStore.companies.filter((c) => c.id !== id);
+    for (const user of localStore.users) {
+      user.companyIds = user.companyIds.filter((cid) => cid !== id);
+    }
+    saveStore(localStore);
+  }
+}
+
+export async function adminUpdateBusinessUnit(
+  authHeader: string | undefined,
+  rawUnit: unknown,
+): Promise<BusinessUnit> {
+  const { store, authUser: caller } = await authenticateUserOnly(authHeader);
+  assertAdmin(caller);
+  const input = z
+    .object({ id: z.string().trim().min(1), name: z.string().trim().min(1).max(60) })
+    .parse(rawUnit);
+  const normalizedName = input.name.toLowerCase();
+
+  if (isNeonDbConfigured()) {
+    const existing = await neonFindBusinessUnitById(input.id);
+    if (!existing) {
+      throw new PortalAuthError("Business unit not found.", 404, "UNIT_NOT_FOUND");
+    }
+    if (
+      caller.role === "Company Administrator" &&
+      !caller.companyIds.includes(existing.companyId)
+    ) {
+      throw new PortalAuthError(
+        "You can only rename business units in your assigned companies.",
+        403,
+        "FORBIDDEN",
+      );
+    }
+    const allUnits = await neonLoadBusinessUnits();
+    if (
+      allUnits.some(
+        (b) =>
+          b.id !== existing.id &&
+          b.companyId === existing.companyId &&
+          b.name.toLowerCase() === normalizedName,
+      )
+    ) {
+      throw new PortalAuthError(
+        "This company already has a business unit with this name.",
+        409,
+        "DUPLICATE_NAME",
+      );
+    }
+    const updated: BusinessUnit = { ...existing, name: input.name };
+    await neonUpdateBusinessUnit(updated);
+    return updated;
+  }
+
+  const localStore = store!;
+  const existing = localStore.businessUnits.find((b) => b.id === input.id);
+  if (!existing) {
+    throw new PortalAuthError("Business unit not found.", 404, "UNIT_NOT_FOUND");
+  }
+  if (caller.role === "Company Administrator" && !caller.companyIds.includes(existing.companyId)) {
+    throw new PortalAuthError(
+      "You can only rename business units in your assigned companies.",
+      403,
+      "FORBIDDEN",
+    );
+  }
+  if (
+    localStore.businessUnits.some(
+      (b) =>
+        b.id !== existing.id &&
+        b.companyId === existing.companyId &&
+        b.name.toLowerCase() === normalizedName,
+    )
+  ) {
+    throw new PortalAuthError(
+      "This company already has a business unit with this name.",
+      409,
+      "DUPLICATE_NAME",
+    );
+  }
+  const updated: BusinessUnit = { ...existing, name: input.name };
+  localStore.businessUnits = localStore.businessUnits.map((b) =>
+    b.id === updated.id ? updated : b,
+  );
+  saveStore(localStore);
+  return updated;
+}
+
+export async function adminDeleteBusinessUnit(
+  authHeader: string | undefined,
+  unitId: string,
+): Promise<void> {
+  const { store, authUser: caller } = await authenticateUserOnly(authHeader);
+  assertAdmin(caller);
+  const id = unitId.trim();
+  if (!id) {
+    throw new PortalAuthError("Business unit ID is required.", 400, "VALIDATION_ERROR");
+  }
+
+  if (isNeonDbConfigured()) {
+    const existing = await neonFindBusinessUnitById(id);
+    if (!existing) return;
+    if (
+      caller.role === "Company Administrator" &&
+      !caller.companyIds.includes(existing.companyId)
+    ) {
+      throw new PortalAuthError(
+        "You can only delete business units in your assigned companies.",
+        403,
+        "FORBIDDEN",
+      );
+    }
+    const reportCount = await neonCountReportsInBusinessUnit(id);
+    if (reportCount > 0) {
+      throw new PortalAuthError(
+        `Remove this business unit from ${reportCount} report${reportCount === 1 ? "" : "s"} before deleting it.`,
+        400,
+        "UNIT_IN_USE",
+      );
+    }
+    await neonDeleteBusinessUnit(id);
+    return;
+  }
+
+  const localStore = store!;
+  const existing = localStore.businessUnits.find((b) => b.id === id);
+  if (!existing) return;
+  if (caller.role === "Company Administrator" && !caller.companyIds.includes(existing.companyId)) {
+    throw new PortalAuthError(
+      "You can only delete business units in your assigned companies.",
+      403,
+      "FORBIDDEN",
+    );
+  }
+  const reportCount = localStore.reports.filter((r) => r.businessUnitIds.includes(id)).length;
+  if (reportCount > 0) {
+    throw new PortalAuthError(
+      `Remove this business unit from ${reportCount} report${reportCount === 1 ? "" : "s"} before deleting it.`,
+      400,
+      "UNIT_IN_USE",
+    );
+  }
+  localStore.businessUnits = localStore.businessUnits.filter((b) => b.id !== id);
+  for (const user of localStore.users) {
+    user.businessUnitIds = user.businessUnitIds.filter((uid) => uid !== id);
+  }
+  saveStore(localStore);
+}
+
 const prefsSchema = z.object({
   favouriteIds: z.array(z.string().trim().min(1)).max(200),
   recentIds: z.array(z.string().trim().min(1)).max(24),
   selectedCompanyId: z.string().trim().max(120),
   selectedBusinessUnitId: z.string().trim().max(120),
+  defaultReportId: z.string().trim().max(120).optional(),
 });
 
 export async function saveOwnPreferences(
@@ -1233,7 +1470,14 @@ export async function saveOwnPreferences(
   rawPrefs: unknown,
 ): Promise<UserPreferences> {
   const { store, authUser } = await authenticateUserOnly(authHeader);
-  const prefs = prefsSchema.parse(rawPrefs);
+  const parsed = prefsSchema.parse(rawPrefs);
+  const prefs: UserPreferences = {
+    favouriteIds: parsed.favouriteIds,
+    recentIds: parsed.recentIds,
+    selectedCompanyId: parsed.selectedCompanyId,
+    selectedBusinessUnitId: parsed.selectedBusinessUnitId,
+    ...(parsed.defaultReportId ? { defaultReportId: parsed.defaultReportId } : {}),
+  };
   if (isNeonDbConfigured()) {
     await neonSavePreferences(authUser.id, prefs);
   } else {
