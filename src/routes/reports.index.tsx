@@ -15,7 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { categoryIcon } from "@/lib/category-icons";
+import { categoryIcon, categoryTone } from "@/lib/category-icons";
 import { pageHead } from "@/lib/head";
 import { REPORT_SORTS, searchReports, sortReports } from "@/lib/portal-data";
 import { cn } from "@/lib/utils";
@@ -147,6 +147,15 @@ function ReportsPage() {
                   : "bg-background text-foreground hover:bg-accent hover:text-accent-foreground",
               )}
             >
+              {c.id ? (
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "size-2 shrink-0 rounded-full",
+                    active ? "bg-primary-foreground/90" : categoryTone(c.id).dot,
+                  )}
+                />
+              ) : null}
               {c.name}
               <span
                 className={cn(
@@ -174,12 +183,17 @@ function ReportsPage() {
         <div className="space-y-8">
           {shownCategories.map((c) => {
             const Icon = categoryIcon(c.id);
+            const tone = categoryTone(c.id);
             const reports = matching.filter((r) => r.categoryId === c.id);
             if (term && !reports.length && !category) return null;
             return (
               <section key={c.id} aria-label={c.name}>
                 <h2 className="mb-3 flex items-center gap-2 text-base font-semibold text-foreground">
-                  <Icon className="size-4 text-primary" />
+                  <span
+                    className={cn("flex size-6 items-center justify-center rounded-md", tone.badge)}
+                  >
+                    <Icon className="size-3.5" />
+                  </span>
                   {c.name}
                   <span className="text-sm font-normal text-muted-foreground">
                     ({reports.length})

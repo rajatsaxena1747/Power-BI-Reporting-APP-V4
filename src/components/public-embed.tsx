@@ -1,6 +1,7 @@
-import { Loader2, RefreshCw, TriangleAlert } from "lucide-react";
+import { RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { ReportCanvasSkeleton } from "@/components/report-skeleton";
 import { Button } from "@/components/ui/button";
 
 const SLOW_AFTER_MS = 20_000;
@@ -36,7 +37,13 @@ export function PublicEmbed({
         className="absolute inset-0 h-full w-full border-0"
       />
       {loaded ? null : (
-        <div className="absolute inset-0 flex items-center justify-center bg-background p-6">
+        <div
+          className={
+            slow
+              ? "absolute inset-0 flex items-center justify-center bg-background p-6"
+              : "absolute inset-0 bg-background"
+          }
+        >
           {slow ? (
             <div className="max-w-sm text-center" role="alert">
               <TriangleAlert className="mx-auto size-8 text-destructive" />
@@ -52,10 +59,7 @@ export function PublicEmbed({
               </Button>
             </div>
           ) : (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-              <Loader2 className="size-5 animate-spin text-primary" />
-              Loading report…
-            </div>
+            <ReportCanvasSkeleton label="Loading report…" />
           )}
         </div>
       )}

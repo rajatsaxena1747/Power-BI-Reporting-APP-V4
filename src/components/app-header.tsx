@@ -4,15 +4,18 @@ import {
   Building2,
   ChevronDown,
   LogOut,
+  Moon,
   Network,
   Settings,
   SlidersHorizontal,
+  Sun,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { usePortal } from "@/components/portal-provider";
 import { ReportSearch } from "@/components/report-search";
+import { useTheme } from "@/components/theme-provider";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,6 +47,7 @@ import { ALL_BUSINESS_UNITS } from "@/lib/portal-data";
 
 export function AppHeader() {
   const p = usePortal();
+  const { resolvedTheme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const [scopeOpen, setScopeOpen] = useState(false);
 
@@ -227,6 +231,21 @@ export function AppHeader() {
       </div>
 
       <ReportSearch />
+
+      <Button
+        variant="ghost"
+        size="icon"
+        className="size-10 shrink-0 rounded-full text-muted-foreground hover:text-foreground md:size-9 md:rounded-md"
+        aria-label={resolvedTheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+        title={resolvedTheme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+        onClick={toggleTheme}
+      >
+        {resolvedTheme === "dark" ? (
+          <Sun className="size-4.5 md:size-4" />
+        ) : (
+          <Moon className="size-4.5 md:size-4" />
+        )}
+      </Button>
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

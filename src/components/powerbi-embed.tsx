@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Loader2, PlugZap, RefreshCw, TriangleAlert } from "lucide-react";
+import { PlugZap, RefreshCw, TriangleAlert } from "lucide-react";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type {
   IReportEmbedConfiguration,
@@ -9,6 +9,7 @@ import type {
 } from "powerbi-client";
 
 import { usePortal } from "@/components/portal-provider";
+import { ReportCanvasSkeleton } from "@/components/report-skeleton";
 import { Button } from "@/components/ui/button";
 
 export interface PowerBiPageState {
@@ -291,14 +292,8 @@ export const PowerBiEmbed = forwardRef<PowerBiEmbedHandle, PowerBiEmbedProps>(fu
         className="absolute inset-0 h-full w-full"
       />
       {status === "loading" ? (
-        <div
-          className="absolute inset-0 flex items-center justify-center bg-background p-6"
-          role="status"
-        >
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="size-5 animate-spin text-primary" />
-            Connecting to Power BI…
-          </div>
+        <div className="absolute inset-0 bg-background">
+          <ReportCanvasSkeleton label="Connecting to Power BI…" />
         </div>
       ) : null}
       {status === "unconfigured" ? (

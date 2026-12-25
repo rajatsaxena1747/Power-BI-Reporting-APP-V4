@@ -11,7 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { reportIcon } from "@/lib/category-icons";
+import { categoryTone, reportIcon } from "@/lib/category-icons";
 import { formatDisplayDate } from "@/lib/format-date";
 import type { Report } from "@/lib/portal-data";
 import { cn } from "@/lib/utils";
@@ -30,6 +30,7 @@ export function ReportTable({ reports }: { reports: Report[] }) {
       <div className="divide-y overflow-hidden rounded-xl border bg-card shadow-(--shadow-card) md:hidden">
         {reports.map((r) => {
           const Icon = reportIcon(r);
+          const tone = categoryTone(r.categoryId);
           const favourite = p.favouriteIds.includes(r.id);
           return (
             <div
@@ -42,7 +43,12 @@ export function ReportTable({ reports }: { reports: Report[] }) {
                 params={{ reportId: r.id }}
                 className="flex min-h-[68px] min-w-0 flex-1 items-center gap-3 px-3.5 py-3 transition-colors active:bg-muted/60"
               >
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground">
+                <div
+                  className={cn(
+                    "flex size-10 shrink-0 items-center justify-center rounded-lg",
+                    tone.badge,
+                  )}
+                >
                   <Icon className="size-4.5" />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -100,6 +106,7 @@ export function ReportTable({ reports }: { reports: Report[] }) {
           <TableBody>
             {reports.map((r) => {
               const Icon = reportIcon(r);
+              const tone = categoryTone(r.categoryId);
               const favourite = p.favouriteIds.includes(r.id);
               return (
                 <TableRow key={r.id} data-testid="report-row">
@@ -135,8 +142,15 @@ export function ReportTable({ reports }: { reports: Report[] }) {
                     <p className="line-clamp-1 text-xs text-muted-foreground">{r.description}</p>
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
-                    <span className="inline-flex items-center gap-1.5 text-sm">
-                      <Icon className="size-4 text-primary" />
+                    <span className="inline-flex items-center gap-2 text-sm">
+                      <span
+                        className={cn(
+                          "flex size-6 shrink-0 items-center justify-center rounded-md",
+                          tone.badge,
+                        )}
+                      >
+                        <Icon className="size-3.5" />
+                      </span>
                       {p.categoryName(r.categoryId)}
                     </span>
                   </TableCell>

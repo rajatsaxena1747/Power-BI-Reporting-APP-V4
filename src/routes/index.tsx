@@ -15,8 +15,10 @@ import { usePortal } from "@/components/portal-provider";
 import { PWAInstallBanner } from "@/components/pwa-install";
 import { ReportGrid } from "@/components/report-card";
 import { Button } from "@/components/ui/button";
+import { categoryTone } from "@/lib/category-icons";
 import { formatDisplayDate } from "@/lib/format-date";
 import { pageHead } from "@/lib/head";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
   head: () =>
@@ -66,7 +68,7 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="mt-6 sm:mt-8">
+    <section className="mt-6 sm:mt-7">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-[15px] font-semibold text-foreground sm:text-base">
           <span className="text-primary">{icon}</span>
@@ -87,6 +89,20 @@ function Section({
   );
 }
 
+function CompactEmptyHint({ icon, title, hint }: { icon: ReactNode; title: string; hint: string }) {
+  return (
+    <div className="flex items-center gap-3 rounded-xl border border-dashed bg-muted/35 px-4 py-3">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-background text-muted-foreground shadow-xs">
+        {icon}
+      </span>
+      <div className="min-w-0">
+        <p className="truncate text-sm font-medium text-foreground">{title}</p>
+        <p className="truncate text-xs text-muted-foreground">{hint}</p>
+      </div>
+    </div>
+  );
+}
+
 function Home() {
   const p = usePortal();
   const firstName = p.currentUserName.split(" ")[0] ?? p.currentUserName;
@@ -97,11 +113,18 @@ function Home() {
     .sort((a, b) => b.addedAt.localeCompare(a.addedAt))
     .slice(0, 4);
   const latest = newest[0];
+  const populatedCategories = p.categories
+    .map((c) => ({
+      ...c,
+      count: p.scopedReports.filter((r) => r.categoryId === c.id).length,
+    }))
+    .filter((c) => c.count > 0);
+  const bothPersonalEmpty = recent.length === 0 && favourites.length === 0;
 
   return (
     <div>
       <PWAInstallBanner />
-      <div className="rounded-xl border bg-card p-4 shadow-(--shadow-card) sm:p-6">
+      <div className="relative overflow-hidden rounded-xl border border-l-4 border-l-primary bg-gradient-to-br from-card via-card to-accent/45 p-4 shadow-(--shadow-card) sm:p-6">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:flex-wrap sm:items-center">
           <div className="min-w-0">
             <p className="text-xs font-medium text-primary sm:text-sm">{p.currentRole}</p>
@@ -146,34 +169,64 @@ function Home() {
         />
       </div>
 
-      <Section
-        icon={<Clock className="size-4" />}
-        title="Recently viewed"
-        viewAllTo="/recent"
-        showViewAll={recent.length > 0}
-      >
-        {recent.length ? (
-          <ReportGrid reports={recent} />
-        ) : (
-          <EmptyState title="No reports viewed yet" hint="Reports you open will appear here." />
-        )}
-      </Section>
+      {populatedCategories.length > 0 ? (
+        <div className="no-scrollbar -mx-4 mt-4 flex items-center gap-2 overflow-x-auto px-4 pb-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
+          <span className="shrink-0 text-xs font-medium text-muted-foreground">Jump to:</span>
+          {populatedCategories.map((c) => (
+            <Link
+              key={c.id}
+              to="/reports"
+              search={{ category: c.id }}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-md border bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-accent/50"
+            >
+              <span
+                aria-hidden="true"
+                className={cn("size-2 shrink-0 rounded-full", categoryTone(c.id).dot)}
+              />
+              {c.name}
+              <span className="tabular-nums text-muted-foreground">{c.count}</span>
+            </Link>
+          ))}
+        </div>
+      ) : null}
 
-      <Section
-        icon={<Star className="size-4" />}
-        title="Favourite reports"
-        viewAllTo="/favourites"
-        showViewAll={favourites.length > 0}
-      >
-        {favourites.length ? (
-          <ReportGrid reports={favourites} />
-        ) : (
-          <EmptyState
-            title="No favourites yet"
-            hint="Select the star on any report to keep it here."
+      {bothPersonalEmpty ? (
+        <div className="mt-5 grid gap-2.5 sm:grid-cols-2 sm:gap-3">
+          <CompactEmptyHint
+            icon={<Clock className="size-4" />}
+            title="No reports viewed yet"
+            hint="Reports you open will show up here for quick return."
           />
-        )}
-      </Section>
+          <CompactEmptyHint
+            icon={<Star className="size-4" />}
+            title="No favourites pinned yet"
+            hint="Tap the star on any report card to keep it handy."
+          />
+        </div>
+      ) : (
+        <>
+          {recent.length > 0 ? (
+            <Section
+              icon={<Clock className="size-4" />}
+              title="Recently viewed"
+              viewAllTo="/recent"
+              showViewAll
+            >
+              <ReportGrid reports={recent} />
+            </Section>
+          ) : null}
+          {favourites.length > 0 ? (
+            <Section
+              icon={<Star className="size-4" />}
+              title="Favourite reports"
+              viewAllTo="/favourites"
+              showViewAll
+            >
+              <ReportGrid reports={favourites} />
+            </Section>
+          ) : null}
+        </>
+      )}
 
       <Section
         icon={<Sparkles className="size-4" />}
@@ -187,6 +240,25 @@ function Home() {
           <EmptyState title="No reports available for this selection" />
         )}
       </Section>
+
+      {!bothPersonalEmpty && (recent.length === 0 || favourites.length === 0) ? (
+        <div className="mt-6 grid gap-2.5 sm:max-w-md">
+          {recent.length === 0 ? (
+            <CompactEmptyHint
+              icon={<Clock className="size-4" />}
+              title="No reports viewed yet"
+              hint="Reports you open will show up here."
+            />
+          ) : null}
+          {favourites.length === 0 ? (
+            <CompactEmptyHint
+              icon={<Star className="size-4" />}
+              title="No favourites pinned yet"
+              hint="Tap the star on any report card to keep it here."
+            />
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

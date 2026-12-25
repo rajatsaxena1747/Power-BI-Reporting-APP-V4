@@ -1,11 +1,22 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { CheckCircle2, CircleDashed, KeyRound, Loader2, LogOut, ShieldCheck } from "lucide-react";
+import {
+  CheckCircle2,
+  CircleDashed,
+  KeyRound,
+  Loader2,
+  LogOut,
+  Monitor,
+  Moon,
+  ShieldCheck,
+  Sun,
+} from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/page-header";
 import { usePortal } from "@/components/portal-provider";
 import { PWAInstallSettingsCard } from "@/components/pwa-install";
+import { useTheme, type ThemePreference } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,6 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { pageHead } from "@/lib/head";
 import { ALL_BUSINESS_UNITS } from "@/lib/portal-data";
 
@@ -26,6 +38,7 @@ export const Route = createFileRoute("/settings")({
 
 function SettingsPage() {
   const p = usePortal();
+  const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
   const units = p.businessUnits.filter((b) => b.companyId === p.selectedCompanyId);
   const allowAllUnits =
@@ -79,6 +92,42 @@ function SettingsPage() {
       <PageHeader title="Settings" description="Your portal preferences and account details." />
 
       <section className="rounded-xl border bg-card p-4 shadow-(--shadow-card) sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-foreground">Appearance</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Choose a light, dark, or system-matched theme for this device.
+            </p>
+          </div>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            aria-label="Theme preference"
+            value={theme}
+            onValueChange={(value) => {
+              if (value === "light" || value === "dark" || value === "system") {
+                setTheme(value as ThemePreference);
+              }
+            }}
+            className="shrink-0"
+          >
+            <ToggleGroupItem value="light" className="h-9 gap-1.5 px-3 text-xs sm:text-sm">
+              <Sun className="size-3.5" />
+              Light
+            </ToggleGroupItem>
+            <ToggleGroupItem value="dark" className="h-9 gap-1.5 px-3 text-xs sm:text-sm">
+              <Moon className="size-3.5" />
+              Dark
+            </ToggleGroupItem>
+            <ToggleGroupItem value="system" className="h-9 gap-1.5 px-3 text-xs sm:text-sm">
+              <Monitor className="size-3.5" />
+              System
+            </ToggleGroupItem>
+          </ToggleGroup>
+        </div>
+      </section>
+
+      <section className="mt-4 rounded-xl border bg-card p-4 shadow-(--shadow-card) sm:p-5">
         <h2 className="text-base font-semibold text-foreground">Working context</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           The company and business unit used across the portal.

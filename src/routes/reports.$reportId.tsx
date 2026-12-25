@@ -6,7 +6,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Loader2,
+  Info,
   Maximize2,
   Minimize2,
   Network,
@@ -24,7 +24,7 @@ import {
   type PowerBiPageState,
 } from "@/components/powerbi-embed";
 import { PublicEmbed } from "@/components/public-embed";
-import { formatDisplayDate } from "@/lib/format-date";
+import { ReportCanvasSkeleton } from "@/components/report-skeleton";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,6 +35,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { categoryTone } from "@/lib/category-icons";
+import { formatDisplayDate } from "@/lib/format-date";
 import { pageHead } from "@/lib/head";
 import type { Report } from "@/lib/portal-data";
 import { cn } from "@/lib/utils";
@@ -135,12 +138,14 @@ function ReportViewer() {
 
   if (verifying) {
     return (
-      <div
-        className="mx-auto mt-16 flex max-w-md items-center justify-center gap-2 text-sm text-muted-foreground"
-        role="status"
-      >
-        <Loader2 className="size-5 animate-spin text-primary" />
-        Verifying report access…
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex items-center gap-2 pb-2">
+          <div className="h-8 w-20 animate-pulse rounded-md bg-muted" />
+          <div className="h-5 w-48 animate-pulse rounded-md bg-muted" />
+        </div>
+        <div className="flex min-h-[460px] flex-1 overflow-hidden rounded-xl border bg-background sm:rounded-lg md:min-h-[600px]">
+          <ReportCanvasSkeleton label="Verifying report access…" />
+        </div>
       </div>
     );
   }
@@ -207,7 +212,10 @@ function ReportViewer() {
               <Link
                 to="/reports"
                 search={{ category: report.categoryId }}
-                className="shrink-0 font-medium text-primary/90 hover:underline"
+                className={cn(
+                  "shrink-0 font-medium hover:underline",
+                  categoryTone(report.categoryId).text,
+                )}
               >
                 {p.categoryName(report.categoryId)}
               </Link>
@@ -253,6 +261,57 @@ function ReportViewer() {
           >
             <Star className={cn("size-4", favourite && "fill-primary text-primary")} />
           </Button>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                variant="outline"
+                size="icon"
+                className="size-9 shrink-0 md:size-8"
+                aria-label="Report details"
+                title="Report details"
+              >
+                <Info className="size-4" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-80 space-y-3">
+              <div>
+                <p className="text-sm font-semibold text-foreground">{report.name}</p>
+                {report.description ? (
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    {report.description}
+                  </p>
+                ) : (
+                  <p className="mt-1 text-xs text-muted-foreground">No description provided.</p>
+                )}
+              </div>
+              <dl className="space-y-1.5 border-t pt-2.5 text-xs">
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-muted-foreground">Category</dt>
+                  <dd className={cn("font-medium", categoryTone(report.categoryId).text)}>
+                    {p.categoryName(report.categoryId)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-muted-foreground">Company</dt>
+                  <dd className="truncate font-medium text-foreground">
+                    {p.companyName(report.companyId)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-muted-foreground">Business unit</dt>
+                  <dd className="truncate text-right font-medium text-foreground">
+                    {report.businessUnitIds.map((id) => p.businessUnitName(id)).join(", ") || "—"}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-muted-foreground">Added</dt>
+                  <dd className="tabular-nums text-foreground">
+                    {formatDisplayDate(report.addedAt)}
+                  </dd>
+                </div>
+              </dl>
+            </PopoverContent>
+          </Popover>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm" className="h-9 shrink-0 whitespace-nowrap md:h-8">
@@ -335,7 +394,7 @@ function ReportViewer() {
         <Link
           to="/reports"
           search={{ category: report.categoryId }}
-          className="shrink-0 font-medium text-primary/90"
+          className={cn("shrink-0 font-medium", categoryTone(report.categoryId).text)}
         >
           {p.categoryName(report.categoryId)}
         </Link>

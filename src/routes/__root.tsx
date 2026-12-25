@@ -18,6 +18,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { MobileBottomNav } from "@/components/mobile-bottom-nav";
 import { PortalProvider, usePortal } from "@/components/portal-provider";
 import { OfflineIndicator, ServiceWorkerRegistrar } from "@/components/pwa-install";
+import { ThemeProvider } from "@/components/theme-provider";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { sanitizeRedirectPath } from "@/lib/portal-data";
@@ -137,11 +138,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: ErrorComponent,
 });
 
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("portal_theme");var d=t==="dark"||(t==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.toggle("dark",d);}catch(e){}})();`;
+
 function RootShell({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head suppressHydrationWarning>
         <HeadContent />
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body suppressHydrationWarning>
         {children}
@@ -239,12 +243,14 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <PortalProvider>
-        <ServiceWorkerRegistrar />
-        <PortalShell />
-        <OfflineIndicator />
-        <Toaster position="top-right" />
-      </PortalProvider>
+      <ThemeProvider>
+        <PortalProvider>
+          <ServiceWorkerRegistrar />
+          <PortalShell />
+          <OfflineIndicator />
+          <Toaster position="top-right" />
+        </PortalProvider>
+      </ThemeProvider>
     </QueryClientProvider>
   );
 }
