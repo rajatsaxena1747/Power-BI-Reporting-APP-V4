@@ -26,14 +26,6 @@ import {
 import { PublicEmbed } from "@/components/public-embed";
 import { formatDisplayDate } from "@/lib/format-date";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -186,69 +178,71 @@ function ReportViewer() {
   );
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       {viewLogError ? (
-        <Alert variant="destructive" className="mb-4">
+        <Alert variant="destructive" className="mb-3">
           <AlertTitle>Report activity was not recorded</AlertTitle>
           <AlertDescription>{viewLogError}</AlertDescription>
         </Alert>
       ) : null}
-      <Breadcrumb className="hidden md:block">
-        <BreadcrumbList>
-          <BreadcrumbItem>
-            <BreadcrumbLink asChild>
-              <Link to="/">Home</Link>
-            </BreadcrumbLink>
-          </BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            <BreadcrumbLink asChild>
-              <Link to="/reports">All Reports</Link>
-            </BreadcrumbLink>
-          </BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            <BreadcrumbLink asChild>
-              <Link to="/reports" search={{ category: report.categoryId }}>
-                {p.categoryName(report.categoryId)}
-              </Link>
-            </BreadcrumbLink>
-          </BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            <BreadcrumbPage>{report.name}</BreadcrumbPage>
-          </BreadcrumbItem>
-        </BreadcrumbList>
-      </Breadcrumb>
 
-      <div className="flex flex-col gap-2.5 md:mt-3 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="flex flex-col gap-1.5 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <Button
             asChild
             variant="outline"
             size="sm"
-            className="h-10 shrink-0 px-2.5 md:h-9 md:px-3"
+            className="h-9 shrink-0 px-2.5 md:h-8 md:px-2.5"
           >
             <Link to="/reports" aria-label="Back to reports">
               <ArrowLeft className="size-4" />
-              <span className="hidden sm:inline">Back to reports</span>
+              <span className="hidden lg:inline">Reports</span>
             </Link>
           </Button>
-          <h1 className="min-w-0 flex-1 truncate text-lg font-semibold tracking-tight text-foreground sm:text-xl">
-            {report.name}
-          </h1>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-base font-semibold leading-tight tracking-tight text-foreground sm:text-lg">
+              {report.name}
+            </h1>
+            <div className="mt-0.5 hidden min-w-0 items-center gap-x-2.5 text-[11px] leading-tight text-muted-foreground sm:flex">
+              <Link
+                to="/reports"
+                search={{ category: report.categoryId }}
+                className="shrink-0 font-medium text-primary/90 hover:underline"
+              >
+                {p.categoryName(report.categoryId)}
+              </Link>
+              <span className="inline-flex shrink-0 items-center gap-1">
+                <Building2 className="size-3" />
+                {p.companyName(report.companyId)}
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-1">
+                <Network className="size-3" />
+                {report.businessUnitIds.map((id) => p.businessUnitName(id)).join(", ") ||
+                  "No business unit"}
+              </span>
+              <span className="hidden shrink-0 items-center gap-1 tabular-nums xl:inline-flex">
+                <CalendarDays className="size-3" />
+                Added {formatDisplayDate(report.addedAt)}
+              </span>
+              {report.description ? (
+                <span className="hidden min-w-0 truncate lg:inline" title={report.description}>
+                  · {report.description}
+                </span>
+              ) : null}
+            </div>
+          </div>
           <Button
             variant="outline"
             size="icon"
-            className="size-10 shrink-0 md:hidden"
+            className="size-9 shrink-0 md:hidden"
             aria-pressed={favourite}
             aria-label={favourite ? "Remove from favourites" : "Add to favourites"}
             onClick={() => p.toggleFavourite(report.id)}
           >
-            <Star className={cn("size-4.5", favourite && "fill-primary text-primary")} />
+            <Star className={cn("size-4", favourite && "fill-primary text-primary")} />
           </Button>
         </div>
-        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 md:flex-wrap md:overflow-visible md:pb-0">
+        <div className="no-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto pb-0.5 md:overflow-visible md:pb-0">
           <Button
             variant="outline"
             size="icon"
@@ -337,22 +331,23 @@ function ReportViewer() {
         </div>
       </div>
 
-      <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground md:mt-3 md:gap-x-4 md:gap-y-1.5">
-        <span className="font-medium text-primary/90">{p.categoryName(report.categoryId)}</span>
-        <span className="inline-flex items-center gap-1">
-          <Building2 className="size-3.5" />
+      <div className="mt-1.5 flex items-center gap-x-2.5 overflow-x-auto text-[11px] text-muted-foreground no-scrollbar sm:hidden">
+        <Link
+          to="/reports"
+          search={{ category: report.categoryId }}
+          className="shrink-0 font-medium text-primary/90"
+        >
+          {p.categoryName(report.categoryId)}
+        </Link>
+        <span className="inline-flex shrink-0 items-center gap-1">
+          <Building2 className="size-3" />
           {p.companyName(report.companyId)}
         </span>
-        <span className="inline-flex items-center gap-1">
-          <Network className="size-3.5" />
+        <span className="inline-flex shrink-0 items-center gap-1">
+          <Network className="size-3" />
           {report.businessUnitIds.map((id) => p.businessUnitName(id)).join(", ") ||
             "No business unit"}
         </span>
-        <span className="inline-flex items-center gap-1 tabular-nums">
-          <CalendarDays className="size-3.5" />
-          Added {formatDisplayDate(report.addedAt)}
-        </span>
-        {report.description ? <span className="basis-full">{report.description}</span> : null}
       </div>
 
       {/* The official Power BI JavaScript SDK mounts private reports into this container. */}
@@ -360,8 +355,11 @@ function ReportViewer() {
         ref={frameRef}
         data-testid="report-embed"
         className={cn(
-          "mt-3 flex h-[calc(100dvh-16rem)] min-h-[380px] rounded-xl border bg-muted/40 sm:mt-4 sm:h-[calc(100dvh-17rem)] sm:min-h-[520px] sm:rounded-lg",
-          hasEmbed ? "overflow-hidden bg-background" : "items-center justify-center p-5 sm:p-6",
+          "mt-2 flex min-h-[460px] flex-1 rounded-xl border bg-muted/40 sm:mt-2.5 sm:rounded-lg md:min-h-[600px]",
+          fullscreen && "mt-0 h-screen w-screen rounded-none border-0 sm:mt-0 sm:rounded-none",
+          hasEmbed
+            ? "flex-col overflow-hidden bg-background"
+            : "items-center justify-center p-5 sm:p-6",
         )}
       >
         {configured ? (

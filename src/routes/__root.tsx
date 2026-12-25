@@ -11,7 +11,7 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { AppHeader } from "@/components/app-header";
 import { AppSidebar } from "@/components/app-sidebar";
@@ -21,6 +21,7 @@ import { OfflineIndicator, ServiceWorkerRegistrar } from "@/components/pwa-insta
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { sanitizeRedirectPath } from "@/lib/portal-data";
+import { cn } from "@/lib/utils";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -163,6 +164,24 @@ function PortalShell() {
   });
 
   const isPublicRoute = PUBLIC_AUTH_PATHS.has(location.pathname);
+  const isReportViewer = /^\/reports\/[^/]+\/?$/.test(location.pathname);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const prevSidebarOpenRef = useRef<boolean | null>(null);
+
+  useEffect(() => {
+    if (isReportViewer) {
+      setSidebarOpen((current) => {
+        if (prevSidebarOpenRef.current === null) {
+          prevSidebarOpenRef.current = current;
+        }
+        return false;
+      });
+    } else if (prevSidebarOpenRef.current !== null) {
+      const restore = prevSidebarOpenRef.current;
+      prevSidebarOpenRef.current = null;
+      setSidebarOpen(restore);
+    }
+  }, [isReportViewer]);
 
   useEffect(() => {
     if (isPublicRoute) return;
@@ -192,12 +211,19 @@ function PortalShell() {
   }
 
   return (
-    <SidebarProvider>
+    <SidebarProvider open={sidebarOpen} onOpenChange={setSidebarOpen}>
       <div className="flex min-h-[100dvh] w-full">
         <AppSidebar />
         <div className="flex min-w-0 flex-1 flex-col">
           <AppHeader />
-          <main className="flex-1 px-4 pt-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:px-8 md:py-6">
+          <main
+            className={cn(
+              "flex-1",
+              isReportViewer
+                ? "flex min-h-0 flex-col px-2 pt-2 pb-[calc(4.75rem+env(safe-area-inset-bottom))] md:px-3.5 md:py-2.5"
+                : "px-4 pt-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:px-8 md:py-6",
+            )}
+          >
             <Outlet />
           </main>
           <MobileBottomNav />

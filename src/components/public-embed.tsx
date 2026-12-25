@@ -27,13 +27,13 @@ export function PublicEmbed({
   }, []);
 
   return (
-    <div className="relative flex w-full flex-1">
+    <div className="relative min-h-0 w-full flex-1 overflow-hidden">
       <iframe
         title={title}
         src={url}
         allowFullScreen
         onLoad={() => setLoaded(true)}
-        className="h-full w-full flex-1 border-0"
+        className="absolute inset-0 h-full w-full border-0"
       />
       {loaded ? null : (
         <div className="absolute inset-0 flex items-center justify-center bg-background p-6">

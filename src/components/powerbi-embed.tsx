@@ -283,12 +283,12 @@ export const PowerBiEmbed = forwardRef<PowerBiEmbedHandle, PowerBiEmbedProps>(fu
   ]);
 
   return (
-    <div className="relative flex w-full flex-1 overflow-hidden">
+    <div className="relative min-h-0 w-full flex-1 overflow-hidden">
       <div
         ref={containerRef}
         aria-label={title}
         data-testid="powerbi-sdk-container"
-        className="h-full w-full flex-1"
+        className="absolute inset-0 h-full w-full"
       />
       {status === "loading" ? (
         <div
