@@ -21,7 +21,7 @@ export type PowerBiDisplayMode = "fitToPage" | "fitToWidth" | "actualSize";
 
 export interface PowerBiEmbedHandle {
   refresh: () => Promise<void>;
-  goToPage: (direction: -1 | 1) => Promise<void>;
+  goToPage: (direction: -1 | 1) => Promise<boolean>;
   setPageByIndex: (index: number) => Promise<void>;
   toggleFiltersPane: () => Promise<boolean>;
   resetFilters: () => Promise<void>;
@@ -112,10 +112,10 @@ export const PowerBiEmbed = forwardRef<PowerBiEmbedHandle, PowerBiEmbedProps>(fu
       async goToPage(direction: -1 | 1) {
         const instance = reportInstanceRef.current;
         const pages = pagesRef.current;
-        if (!instance || pages.length <= 1) return;
+        if (!instance || pages.length <= 1) return false;
         const nextIdx = activeIndexRef.current + direction;
         const target = pages[nextIdx];
-        if (!target) return;
+        if (!target) return false;
         try {
           await instance.setPage(target.name);
           activeIndexRef.current = nextIdx;
@@ -123,8 +123,10 @@ export const PowerBiEmbed = forwardRef<PowerBiEmbedHandle, PowerBiEmbedProps>(fu
             names: pages.map((page) => page.displayName || page.name),
             activeIndex: nextIdx,
           });
+          return true;
         } catch {
           // Ignore transient page switch errors from the iframe.
+          return false;
         }
       },
       async setPageByIndex(index: number) {

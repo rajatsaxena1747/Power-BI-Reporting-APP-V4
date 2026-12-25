@@ -3,6 +3,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Layers,
   Link2,
   Maximize2,
   Minimize2,
@@ -107,7 +108,7 @@ function SlideshowPage() {
   const [intervalSec, setIntervalSec] = useState<number>(() =>
     parseIntervalSeconds(search.interval),
   );
-  const [cyclePages, setCyclePages] = useState<boolean>(search.cyclePages !== "0");
+  const [cyclePages, setCyclePages] = useState<boolean>(search.cyclePages === "1");
   const [copiedLink, setCopiedLink] = useState(false);
 
   const [playing, setPlaying] = useState(false);
@@ -124,6 +125,23 @@ function SlideshowPage() {
   const pbiRef = useRef<PowerBiEmbedHandle>(null);
   const hudTimerRef = useRef<number | null>(null);
   const autoStartedRef = useRef(false);
+  const advancingRef = useRef(false);
+  const slideGenRef = useRef(0);
+
+  // Sync setup state if route search params change while mounted.
+  useEffect(() => {
+    if (search.source) setSource(search.source);
+    if (search.category) setCategoryId(search.category);
+    if (search.ids) setCustomIds(search.ids.split(",").filter(Boolean));
+    if (search.interval) {
+      const next = parseIntervalSeconds(search.interval);
+      setIntervalSec(next);
+      setSecondsLeft(next);
+    }
+    if (search.cyclePages !== undefined) {
+      setCyclePages(search.cyclePages === "1");
+    }
+  }, [search.source, search.category, search.ids, search.interval, search.cyclePages]);
 
   useEffect(() => {
     if (!categoryId && p.categories[0]) {
@@ -172,6 +190,8 @@ function SlideshowPage() {
         toast.error("Select at least one report to start the slideshow.");
         return;
       }
+      slideGenRef.current += 1;
+      advancingRef.current = false;
       setSlideIndex(0);
       setSecondsLeft(intervalSec);
       setPaused(false);
@@ -190,6 +210,8 @@ function SlideshowPage() {
   );
 
   const exitSlideshow = useCallback(() => {
+    slideGenRef.current += 1;
+    advancingRef.current = false;
     setPlaying(false);
     setPaused(false);
     if (document.fullscreenElement) {
@@ -242,42 +264,74 @@ function SlideshowPage() {
     };
   }, [playing, paused, revealHud]);
 
-  const advance = useCallback(
+  const switchReport = useCallback(
     (direction: -1 | 1) => {
       if (deck.length === 0) return;
-
-      // Cycle through Power BI report pages before switching reports when enabled.
-      if (cyclePages && configured && pbiReady && pbiPages.names.length > 1) {
-        const nextPage = pbiPages.activeIndex + direction;
-        if (nextPage >= 0 && nextPage < pbiPages.names.length) {
-          void pbiRef.current?.goToPage(direction);
-          setSecondsLeft(intervalSec);
-          return;
-        }
-      }
-
+      slideGenRef.current += 1;
+      advancingRef.current = false;
       setPbiReady(false);
       setPbiPages({ names: [], activeIndex: 0 });
       setSlideIndex((curr) => (curr + direction + deck.length) % deck.length);
       setSecondsLeft(intervalSec);
     },
-    [deck.length, cyclePages, configured, pbiReady, pbiPages, intervalSec],
+    [deck.length, intervalSec],
   );
 
-  // Tick countdown during playback.
+  const advance = useCallback(
+    (direction: -1 | 1) => {
+      if (deck.length === 0 || advancingRef.current) return;
+
+      // Cycle through Power BI report pages before switching reports only when enabled.
+      if (cyclePages && configured && pbiReady && pbiPages.names.length > 1) {
+        const nextPage = pbiPages.activeIndex + direction;
+        if (nextPage >= 0 && nextPage < pbiPages.names.length) {
+          const gen = slideGenRef.current;
+          advancingRef.current = true;
+          void pbiRef.current
+            ?.goToPage(direction)
+            .then((moved) => {
+              if (gen !== slideGenRef.current) return;
+              if (moved) {
+                setSecondsLeft(intervalSec);
+              } else {
+                switchReport(direction);
+              }
+            })
+            .finally(() => {
+              if (gen === slideGenRef.current) {
+                advancingRef.current = false;
+              }
+            });
+          return;
+        }
+        // Single-report deck with page cycling wraps back to the first/last page.
+        if (deck.length === 1) {
+          const wrapIndex = direction === 1 ? 0 : pbiPages.names.length - 1;
+          void pbiRef.current?.setPageByIndex(wrapIndex);
+          setSecondsLeft(intervalSec);
+          return;
+        }
+      }
+
+      switchReport(direction);
+    },
+    [deck.length, cyclePages, configured, pbiReady, pbiPages, intervalSec, switchReport],
+  );
+
+  // Pure countdown tick (no side effects inside the state updater).
   useEffect(() => {
     if (!playing || paused || deck.length === 0) return;
     const timer = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          advance(1);
-          return intervalSec;
-        }
-        return prev - 1;
-      });
+      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [playing, paused, deck.length, intervalSec, advance]);
+  }, [playing, paused, deck.length]);
+
+  // Advance slide once the countdown hits zero.
+  useEffect(() => {
+    if (!playing || paused || deck.length === 0 || secondsLeft > 0) return;
+    advance(1);
+  }, [playing, paused, deck.length, secondsLeft, advance]);
 
   // Mark viewed once per report slide visit.
   const markViewed = p.markViewed;
@@ -309,11 +363,11 @@ function SlideshowPage() {
         setPaused((v) => !v);
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
-        advance(1);
+        switchReport(1);
         revealHud();
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
-        advance(-1);
+        switchReport(-1);
         revealHud();
       } else if (e.key.toLowerCase() === "f") {
         e.preventDefault();
@@ -322,7 +376,7 @@ function SlideshowPage() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [playing, exitSlideshow, advance, revealHud, toggleFullscreen]);
+  }, [playing, exitSlideshow, switchReport, revealHud, toggleFullscreen]);
 
   const handleCopyTvLink = async () => {
     try {
@@ -446,7 +500,11 @@ function SlideshowPage() {
                   </p>
                   <p className="truncate text-[11px] text-muted-foreground">
                     {p.companyName(currentReport.companyId)}
-                    {activePageName ? ` · ${activePageName}` : ""}
+                    {activePageName
+                      ? pbiPages.names.length > 1
+                        ? ` · Page ${pbiPages.activeIndex + 1}/${pbiPages.names.length}: ${activePageName}`
+                        : ` · ${activePageName}`
+                      : ""}
                   </p>
                 </div>
               </div>
@@ -464,8 +522,9 @@ function SlideshowPage() {
                   variant="ghost"
                   size="icon"
                   className="size-9"
-                  aria-label="Previous slide"
-                  onClick={() => advance(-1)}
+                  aria-label="Previous report"
+                  title="Previous report"
+                  onClick={() => switchReport(-1)}
                 >
                   <ChevronLeft className="size-4" />
                 </Button>
@@ -482,10 +541,29 @@ function SlideshowPage() {
                   variant="ghost"
                   size="icon"
                   className="size-9"
-                  aria-label="Next slide"
-                  onClick={() => advance(1)}
+                  aria-label="Next report"
+                  title="Next report"
+                  onClick={() => switchReport(1)}
                 >
                   <ChevronRight className="size-4" />
+                </Button>
+                <Button
+                  variant={cyclePages ? "secondary" : "ghost"}
+                  size="icon"
+                  className="size-9"
+                  aria-label={cyclePages ? "Stop cycling report pages" : "Cycle report pages"}
+                  aria-pressed={cyclePages}
+                  title={
+                    cyclePages
+                      ? "Cycling report pages (click to rotate reports only)"
+                      : "Rotating reports only (click to also cycle pages)"
+                  }
+                  onClick={() => {
+                    setCyclePages((v) => !v);
+                    setSecondsLeft(intervalSec);
+                  }}
+                >
+                  <Layers className="size-4" />
                 </Button>
                 <Button
                   variant="ghost"
@@ -768,7 +846,8 @@ function SlideshowPage() {
                   Cycle report pages
                 </span>
                 <span className="block text-xs text-muted-foreground">
-                  Step through each Power BI tab before moving to the next report.
+                  Off by default to rotate directly between reports. Turn on to step through every
+                  tab first.
                 </span>
               </span>
               <Switch checked={cyclePages} onCheckedChange={setCyclePages} />
@@ -785,7 +864,7 @@ function SlideshowPage() {
               <li>
                 <kbd className="rounded border bg-background px-1.5 py-0.5 font-mono">←</kbd>{" "}
                 <kbd className="rounded border bg-background px-1.5 py-0.5 font-mono">→</kbd>{" "}
-                Previous or next slide
+                Previous or next report
               </li>
               <li>
                 <kbd className="rounded border bg-background px-1.5 py-0.5 font-mono">F</kbd> Toggle
