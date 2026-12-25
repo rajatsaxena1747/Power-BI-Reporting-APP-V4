@@ -288,6 +288,7 @@ export interface PortalContextPayload {
   user?: AuthUserProfile;
   companies?: Company[];
   businessUnits?: BusinessUnit[];
+  categories?: Category[];
   reports?: Report[];
   users?: PortalUser[];
   preferences?: UserPreferences;

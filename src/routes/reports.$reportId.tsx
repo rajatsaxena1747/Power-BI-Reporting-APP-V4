@@ -11,9 +11,12 @@ import {
   Link2,
   Maximize2,
   Minimize2,
+  MoreVertical,
   Network,
   PlugZap,
+  Printer,
   RefreshCw,
+  RotateCcw,
   SlidersHorizontal,
   Star,
   TriangleAlert,
@@ -24,6 +27,7 @@ import { toast } from "sonner";
 import { usePortal } from "@/components/portal-provider";
 import {
   PowerBiEmbed,
+  type PowerBiDisplayMode,
   type PowerBiEmbedHandle,
   type PowerBiPageState,
 } from "@/components/powerbi-embed";
@@ -64,6 +68,7 @@ function ReportViewer() {
   const [pbiReady, setPbiReady] = useState(false);
   const [pbiPages, setPbiPages] = useState<PowerBiPageState>({ names: [], activeIndex: 0 });
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [displayMode, setDisplayMode] = useState<PowerBiDisplayMode>("fitToPage");
   const [copiedLink, setCopiedLink] = useState(false);
   const [viewLogError, setViewLogError] = useState<string | null>(null);
   const [serverState, setServerState] = useState<{
@@ -144,6 +149,7 @@ function ReportViewer() {
 
   useEffect(() => {
     setFiltersOpen(false);
+    setDisplayMode("fitToPage");
   }, [reportId]);
 
   const handleCopyLink = async () => {
@@ -160,6 +166,32 @@ function ReportViewer() {
   const handleToggleFilters = async () => {
     const next = await pbiRef.current?.toggleFiltersPane();
     if (typeof next === "boolean") setFiltersOpen(next);
+  };
+
+  const handleDisplayMode = async (mode: PowerBiDisplayMode) => {
+    setDisplayMode(mode);
+    try {
+      await pbiRef.current?.setDisplayMode(mode);
+    } catch {
+      toast.error("Could not update report layout mode.");
+    }
+  };
+
+  const handleResetFilters = async () => {
+    try {
+      await pbiRef.current?.resetFilters();
+      toast.success("Filters reset to default");
+    } catch {
+      toast.error("Could not reset report filters.");
+    }
+  };
+
+  const handlePrint = async () => {
+    try {
+      await pbiRef.current?.print();
+    } catch {
+      toast.error("Could not open print preview for this report.");
+    }
   };
 
   if (verifying) {
@@ -472,6 +504,58 @@ function ReportViewer() {
             {fullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
             {fullscreen ? "Exit" : "Full screen"}
           </Button>
+          {configured ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-9 shrink-0 md:size-8"
+                  aria-label="More report actions"
+                  title="More report actions"
+                  disabled={!pbiReady}
+                >
+                  <MoreVertical className="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuLabel>Display mode</DropdownMenuLabel>
+                {(
+                  [
+                    { id: "fitToPage", label: "Fit to page" },
+                    { id: "fitToWidth", label: "Fit to width" },
+                    { id: "actualSize", label: "Actual size" },
+                  ] as const
+                ).map((item) => (
+                  <DropdownMenuItem
+                    key={item.id}
+                    className="min-h-[38px] md:min-h-[32px]"
+                    onSelect={() => void handleDisplayMode(item.id)}
+                  >
+                    <span>{item.label}</span>
+                    {displayMode === item.id ? (
+                      <Check className="ml-auto size-4 text-primary" />
+                    ) : null}
+                  </DropdownMenuItem>
+                ))}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className="min-h-[38px] md:min-h-[32px]"
+                  onSelect={() => void handleResetFilters()}
+                >
+                  <RotateCcw className="size-4" />
+                  Reset filters
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="min-h-[38px] md:min-h-[32px]"
+                  onSelect={() => void handlePrint()}
+                >
+                  <Printer className="size-4" />
+                  Print report
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
         </div>
       </div>
 

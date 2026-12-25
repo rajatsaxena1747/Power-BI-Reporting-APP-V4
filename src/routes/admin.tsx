@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ShieldAlert } from "lucide-react";
+import { Building2, FileBarChart, PlugZap, ShieldAlert, Users } from "lucide-react";
 import { z } from "zod";
 
 import { ReportsTab } from "@/components/admin/reports-tab";
@@ -22,7 +22,7 @@ export const Route = createFileRoute("/admin")({
 });
 
 function AdminPage() {
-  const { isAdmin } = usePortal();
+  const { isAdmin, reports, users, companies, businessUnits, categories } = usePortal();
   const { tab } = Route.useSearch();
   const navigate = Route.useNavigate();
   const current = tab && TABS.includes(tab) ? tab : "reports";
@@ -42,12 +42,80 @@ function AdminPage() {
     );
   }
 
+  const activeReports = reports.filter((r) => r.active).length;
+  const inactiveReports = reports.length - activeReports;
+  const connectedReports = reports.filter(
+    (r) => (r.workspaceId && r.powerBiReportId) || r.publicEmbedUrl,
+  ).length;
+  const activeUsers = users.filter((u) => u.isActive).length;
+
   return (
     <div>
       <PageHeader
         title="Administration"
-        description="Manage reports, user access, companies and business units."
+        description="Manage reports, user access, companies, categories and business units."
       />
+
+      <div className="mb-5 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+        <div className="rounded-xl border bg-card p-3.5 shadow-(--shadow-card)">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <FileBarChart className="size-3.5 text-primary" />
+            Active reports
+          </div>
+          <p className="mt-1.5 text-2xl font-semibold tabular-nums text-foreground">
+            {activeReports}
+          </p>
+          <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+            {inactiveReports > 0 ? `${inactiveReports} inactive` : `${reports.length} total`}
+          </p>
+        </div>
+
+        <div className="rounded-xl border bg-card p-3.5 shadow-(--shadow-card)">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <PlugZap className="size-3.5 text-primary" />
+            Embed connected
+          </div>
+          <p className="mt-1.5 text-2xl font-semibold tabular-nums text-foreground">
+            {connectedReports}
+            <span className="text-base font-normal text-muted-foreground"> / {reports.length}</span>
+          </p>
+          <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+            {reports.length - connectedReports === 0
+              ? "All reports linked"
+              : `${reports.length - connectedReports} awaiting IDs`}
+          </p>
+        </div>
+
+        <div className="rounded-xl border bg-card p-3.5 shadow-(--shadow-card)">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Users className="size-3.5 text-primary" />
+            Active users
+          </div>
+          <p className="mt-1.5 text-2xl font-semibold tabular-nums text-foreground">
+            {activeUsers}
+          </p>
+          <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+            {users.length} total accounts
+          </p>
+        </div>
+
+        <div className="rounded-xl border bg-card p-3.5 shadow-(--shadow-card)">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Building2 className="size-3.5 text-primary" />
+            Structure
+          </div>
+          <p className="mt-1.5 text-2xl font-semibold tabular-nums text-foreground">
+            {companies.length}
+            <span className="ml-1 text-sm font-normal text-muted-foreground">
+              {companies.length === 1 ? "company" : "companies"}
+            </span>
+          </p>
+          <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+            {businessUnits.length} units · {categories.length} categories
+          </p>
+        </div>
+      </div>
+
       <Tabs
         value={current}
         onValueChange={(v) => navigate({ to: ".", replace: true, search: { tab: v } })}

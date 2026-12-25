@@ -35,9 +35,11 @@ import {
   adminAddBusinessUnitFn,
   adminAddCompanyFn,
   adminCreateUserFn,
+  adminDeleteCategoryFn,
   adminDeleteReportFn,
   adminDeleteUserFn,
   adminGenerateAccountLinkFn,
+  adminSaveCategoryFn,
   adminSaveReportFn,
   adminUpdateUserFn,
   claimInitialSuperAdminFn,
@@ -120,10 +122,13 @@ interface PortalContextValue {
   selectBusinessUnit: (id: string) => void;
   toggleFavourite: (reportId: string) => void;
   markViewed: (reportId: string) => void;
+  clearRecent: () => void;
   saveReport: (report: Report) => Promise<void>;
   deleteReport: (reportId: string) => Promise<void>;
   addCompany: (company: Company) => Promise<void>;
   addBusinessUnit: (unit: BusinessUnit) => Promise<void>;
+  saveCategory: (category: Category) => Promise<void>;
+  deleteCategory: (categoryId: string) => Promise<void>;
   createUser: (input: CreatePortalUserInput) => Promise<{ invited: boolean; accountPath: string }>;
   generateAccountLink: (userId: string) => Promise<{ accountPath: string }>;
   updateUser: (input: UpdatePortalUserInput) => Promise<void>;
@@ -134,7 +139,6 @@ const PortalContext = createContext<PortalContextValue | null>(null);
 
 const TOKEN_REFRESH_BUFFER_MS = 60_000;
 const PREFS_SAVE_DEBOUNCE_MS = 300;
-const CATEGORY_NAME_MAP = new Map(CATEGORIES.map((c) => [c.id, c.name]));
 
 function readJwtExpMs(token: string): number | null {
   const parts = token.split(".");
@@ -174,6 +178,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
   const [currentUser, setCurrentUser] = useState<AuthUserProfile | null>(null);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [businessUnits, setBusinessUnits] = useState<BusinessUnit[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [reports, setReports] = useState<Report[]>([]);
   const [users, setUsers] = useState<PortalUser[]>([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>("");
@@ -210,6 +215,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       setCurrentUser(null);
       setCompanies([]);
       setBusinessUnits([]);
+      setCategories([]);
       setReports([]);
       setUsers([]);
       setSelectedCompanyId("");
@@ -234,6 +240,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       const user = payload.user;
       const nextCompanies = payload.companies ?? [];
       const nextUnits = payload.businessUnits ?? [];
+      const nextCategories = payload.categories?.length ? payload.categories : CATEGORIES;
       const nextReports = payload.reports ?? [];
       const nextUsers = payload.users ?? [];
       const prefs = payload.preferences;
@@ -276,6 +283,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       setCurrentUser(user);
       setCompanies(nextCompanies);
       setBusinessUnits(nextUnits);
+      setCategories(nextCategories);
       setReports(nextReports);
       setUsers(nextUsers);
       setSelectedCompanyId(nextCompanyId);
@@ -611,6 +619,8 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const clearRecent = useCallback(() => setRecentIds([]), []);
+
   const saveReport = useCallback(
     async (report: Report) => {
       const res = await callWithAuth((token) =>
@@ -668,6 +678,34 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       );
       if (!res.ok) throw new Error(res.error);
       setBusinessUnits((prev) => [...prev, res.data]);
+    },
+    [callWithAuth],
+  );
+
+  const saveCategory = useCallback(
+    async (category: Category) => {
+      const res = await callWithAuth((token) =>
+        adminSaveCategoryFn({
+          headers: { Authorization: `Bearer ${token}` },
+          data: category,
+        }),
+      );
+      if (!res.ok) throw new Error(res.error);
+      setCategories((prev) => upsert(prev.length ? prev : CATEGORIES, res.data));
+    },
+    [callWithAuth],
+  );
+
+  const deleteCategory = useCallback(
+    async (categoryId: string) => {
+      const res = await callWithAuth((token) =>
+        adminDeleteCategoryFn({
+          headers: { Authorization: `Bearer ${token}` },
+          data: { categoryId },
+        }),
+      );
+      if (!res.ok) throw new Error(res.error);
+      setCategories((prev) => (prev.length ? prev : CATEGORIES).filter((c) => c.id !== categoryId));
     },
     [callWithAuth],
   );
@@ -737,8 +775,10 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     const scopedReports = selectedCompanyId
       ? inScope(accessibleReports, selectedCompanyId, selectedBusinessUnitId)
       : [];
+    const effectiveCategories = categories.length ? categories : CATEGORIES;
     const companyNameMap = new Map(companies.map((c) => [c.id, c.name]));
     const businessUnitNameMap = new Map(businessUnits.map((b) => [b.id, b.name]));
+    const categoryNameMap = new Map(effectiveCategories.map((c) => [c.id, c.name]));
 
     return {
       authStatus,
@@ -747,7 +787,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       currentUser,
       companies,
       businessUnits,
-      categories: CATEGORIES,
+      categories: effectiveCategories,
       reports,
       users,
       currentUserName: currentUser?.name ?? "",
@@ -764,7 +804,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       companyName: (id) => companyNameMap.get(id) ?? id,
       businessUnitName: (id) =>
         id === ALL_BUSINESS_UNITS ? "All business units" : (businessUnitNameMap.get(id) ?? id),
-      categoryName: (id) => CATEGORY_NAME_MAP.get(id) ?? "Uncategorised",
+      categoryName: (id) => categoryNameMap.get(id) ?? "Uncategorised",
       claimInitialSuperAdmin,
       signIn,
       signOut,
@@ -778,10 +818,13 @@ export function PortalProvider({ children }: { children: ReactNode }) {
       selectBusinessUnit: setSelectedBusinessUnitId,
       toggleFavourite,
       markViewed,
+      clearRecent,
       saveReport,
       deleteReport,
       addCompany,
       addBusinessUnit,
+      saveCategory,
+      deleteCategory,
       createUser,
       generateAccountLink,
       updateUser,
@@ -794,6 +837,7 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     currentUser,
     companies,
     businessUnits,
+    categories,
     reports,
     users,
     selectedCompanyId,
@@ -812,10 +856,13 @@ export function PortalProvider({ children }: { children: ReactNode }) {
     selectCompany,
     toggleFavourite,
     markViewed,
+    clearRecent,
     saveReport,
     deleteReport,
     addCompany,
     addBusinessUnit,
+    saveCategory,
+    deleteCategory,
     createUser,
     generateAccountLink,
     updateUser,

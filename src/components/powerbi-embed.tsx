@@ -17,11 +17,16 @@ export interface PowerBiPageState {
   activeIndex: number;
 }
 
+export type PowerBiDisplayMode = "fitToPage" | "fitToWidth" | "actualSize";
+
 export interface PowerBiEmbedHandle {
   refresh: () => Promise<void>;
   goToPage: (direction: -1 | 1) => Promise<void>;
   setPageByIndex: (index: number) => Promise<void>;
   toggleFiltersPane: () => Promise<boolean>;
+  resetFilters: () => Promise<void>;
+  print: () => Promise<void>;
+  setDisplayMode: (mode: PowerBiDisplayMode) => Promise<void>;
 }
 
 interface PowerBiEmbedProps {
@@ -50,6 +55,7 @@ export const PowerBiEmbed = forwardRef<PowerBiEmbedHandle, PowerBiEmbedProps>(fu
   const pagesRef = useRef<Page[]>([]);
   const activeIndexRef = useRef(0);
   const filtersVisibleRef = useRef(false);
+  const pbiModelsRef = useRef<typeof import("powerbi-client").models | null>(null);
   const refreshTimerRef = useRef<number | null>(null);
 
   const [status, setStatus] = useState<"loading" | "ready" | "unconfigured" | "error">("loading");
@@ -153,6 +159,31 @@ export const PowerBiEmbed = forwardRef<PowerBiEmbedHandle, PowerBiEmbedProps>(fu
         }
         return filtersVisibleRef.current;
       },
+      async resetFilters() {
+        const instance = reportInstanceRef.current;
+        if (!instance) return;
+        await instance.resetPersistentFilters();
+      },
+      async print() {
+        const instance = reportInstanceRef.current;
+        if (!instance) return;
+        await instance.print();
+      },
+      async setDisplayMode(mode: PowerBiDisplayMode) {
+        const instance = reportInstanceRef.current;
+        const models = pbiModelsRef.current;
+        if (!instance || !models) return;
+        const displayOption =
+          mode === "fitToWidth"
+            ? models.DisplayOption.FitToWidth
+            : mode === "actualSize"
+              ? models.DisplayOption.ActualSize
+              : models.DisplayOption.FitToPage;
+        await instance.updateSettings({
+          layoutType: models.LayoutType.Custom,
+          customLayout: { displayOption },
+        });
+      },
     }),
     [onPagesChange],
   );
@@ -223,6 +254,7 @@ export const PowerBiEmbed = forwardRef<PowerBiEmbedHandle, PowerBiEmbedProps>(fu
 
       try {
         const pbi = await import("powerbi-client");
+        pbiModelsRef.current = pbi.models;
         if (cancelled || !containerRef.current) return;
 
         if (!serviceRef.current) {

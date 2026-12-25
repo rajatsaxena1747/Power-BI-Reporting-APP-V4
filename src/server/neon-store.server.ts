@@ -3,10 +3,12 @@ import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import {
   ADMIN_ROLES,
   ALL_BUSINESS_UNITS,
+  CATEGORIES,
   INITIAL_BUSINESS_UNITS,
   INITIAL_COMPANIES,
   INITIAL_REPORTS,
   type BusinessUnit,
+  type Category,
   type Company,
   type Report,
   type ReportActivityRange,
@@ -99,6 +101,13 @@ async function runSchemaAndSeed(): Promise<void> {
   await sql`
     CREATE INDEX IF NOT EXISTS idx_portal_business_units_company_id
       ON portal_business_units(company_id)
+  `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS portal_categories (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0
+    )
   `;
   await sql`
     CREATE TABLE IF NOT EXISTS portal_reports (
@@ -216,6 +225,19 @@ async function runSchemaAndSeed(): Promise<void> {
       ON CONFLICT (key) DO NOTHING
     `;
   }
+
+  const categoryCountRows = (await sql`
+    SELECT COUNT(*)::int AS count FROM portal_categories
+  `) as Array<{ count: number }>;
+  if (Number(categoryCountRows[0]?.count ?? 0) === 0) {
+    for (const [index, category] of CATEGORIES.entries()) {
+      await sql`
+        INSERT INTO portal_categories (id, name, sort_order)
+        VALUES (${category.id}, ${category.name}, ${index})
+        ON CONFLICT (id) DO NOTHING
+      `;
+    }
+  }
 }
 
 async function ensureSchema(): Promise<NeonQueryFunction<false, false>> {
@@ -242,6 +264,13 @@ function mapBusinessUnit(row: Record<string, unknown>): BusinessUnit {
   return {
     id: String(row["id"]),
     companyId: String(row["company_id"]),
+    name: String(row["name"]),
+  };
+}
+
+function mapCategory(row: Record<string, unknown>): Category {
+  return {
+    id: String(row["id"]),
     name: String(row["name"]),
   };
 }
@@ -420,9 +449,62 @@ export async function neonBusinessUnitExists(unitId: string): Promise<boolean> {
   }
 }
 
+export async function neonLoadCategories(): Promise<Category[]> {
+  try {
+    const sql = await ensureSchema();
+    const rows = (await sql`
+      SELECT id, name FROM portal_categories ORDER BY sort_order ASC, name ASC
+    `) as Array<Record<string, unknown>>;
+    return rows.map(mapCategory);
+  } catch (err) {
+    throw sanitizeDbError("load categories", err);
+  }
+}
+
+export async function neonSaveCategory(category: Category): Promise<void> {
+  try {
+    const sql = await ensureSchema();
+    await sql`
+      INSERT INTO portal_categories (id, name, sort_order)
+      VALUES (
+        ${category.id},
+        ${category.name},
+        COALESCE((SELECT MAX(sort_order) + 1 FROM portal_categories), 0)
+      )
+      ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name
+    `;
+  } catch (err) {
+    throw sanitizeDbError("save category", err);
+  }
+}
+
+export async function neonCountReportsInCategory(categoryId: string): Promise<number> {
+  try {
+    const sql = await ensureSchema();
+    const rows = (await sql`
+      SELECT COUNT(*)::int AS count FROM portal_reports WHERE category_id = ${categoryId}
+    `) as Array<{ count: number }>;
+    return Number(rows[0]?.count ?? 0);
+  } catch (err) {
+    throw sanitizeDbError("count reports in category", err);
+  }
+}
+
+export async function neonDeleteCategory(categoryId: string): Promise<void> {
+  try {
+    const sql = await ensureSchema();
+    await sql`
+      DELETE FROM portal_categories WHERE id = ${categoryId}
+    `;
+  } catch (err) {
+    throw sanitizeDbError("delete category", err);
+  }
+}
+
 export async function neonLoadUserContextBundle(user: { id: string; role: Role }): Promise<{
   companies: Company[];
   businessUnits: BusinessUnit[];
+  categories: Category[];
   reports: Report[];
   users: NeonStoredUser[];
   preferences: UserPreferences | null;
@@ -430,9 +512,10 @@ export async function neonLoadUserContextBundle(user: { id: string; role: Role }
   try {
     const sql = await ensureSchema();
     const isAdmin = ADMIN_ROLES.includes(user.role);
-    const [companyRows, buRows, reportRows, prefRows, userRows] = await Promise.all([
+    const [companyRows, buRows, categoryRows, reportRows, prefRows, userRows] = await Promise.all([
       sql`SELECT id, name FROM portal_companies ORDER BY name ASC`,
       sql`SELECT id, company_id, name FROM portal_business_units ORDER BY name ASC`,
+      sql`SELECT id, name FROM portal_categories ORDER BY sort_order ASC, name ASC`,
       sql`
         SELECT id, name, description, category_id, company_id, business_unit_ids,
                icon, workspace_id, power_bi_report_id, public_embed_url, active, visible_roles, added_at
@@ -459,6 +542,7 @@ export async function neonLoadUserContextBundle(user: { id: string; role: Role }
     return {
       companies: (companyRows as Array<Record<string, unknown>>).map(mapCompany),
       businessUnits: (buRows as Array<Record<string, unknown>>).map(mapBusinessUnit),
+      categories: (categoryRows as Array<Record<string, unknown>>).map(mapCategory),
       reports: (reportRows as Array<Record<string, unknown>>).map(mapReport),
       users: (userRows as Array<Record<string, unknown>>).map(mapUser),
       preferences: prefRow ? mapPreferences(prefRow) : null,

@@ -13,8 +13,10 @@ import {
   neonBusinessUnitExists,
   neonClaimInitialSuperAdmin,
   neonCompanyExists,
+  neonCountReportsInCategory,
   neonCountUsers,
   neonDeactivateUser,
+  neonDeleteCategory,
   neonDeleteReport,
   neonFindReportById,
   neonFindUserById,
@@ -22,10 +24,12 @@ import {
   neonInsertUser,
   neonLinkAuthUserId,
   neonLoadBusinessUnits,
+  neonLoadCategories,
   neonLoadCompanies,
   neonLoadReportViewAudit,
   neonLoadUserContextBundle,
   neonRecordReportView,
+  neonSaveCategory,
   neonSavePreferences,
   neonUpdateUser,
   neonUpsertReport,
@@ -33,6 +37,7 @@ import {
 } from "./neon-store.server";
 import {
   ALL_BUSINESS_UNITS,
+  CATEGORIES,
   INITIAL_BUSINESS_UNITS,
   INITIAL_COMPANIES,
   INITIAL_REPORTS,
@@ -48,6 +53,7 @@ import {
   summarizeReportViewEvents,
   type AuthUserProfile,
   type BusinessUnit,
+  type Category,
   type Company,
   type PortalContextPayload,
   type PortalUser,
@@ -96,6 +102,7 @@ type StoredUserOnDisk = StoredUser & {
 interface StoredData {
   companies: Company[];
   businessUnits: BusinessUnit[];
+  categories: Category[];
   reports: Report[];
   users: StoredUser[];
   preferences: Record<string, UserPreferences>;
@@ -116,6 +123,7 @@ function createDefaultStore(): StoredData {
   return {
     companies: structuredClone(INITIAL_COMPANIES),
     businessUnits: structuredClone(INITIAL_BUSINESS_UNITS),
+    categories: structuredClone(CATEGORIES),
     reports: structuredClone(INITIAL_REPORTS),
     users: [],
     preferences: {},
@@ -167,9 +175,11 @@ function loadStore(): StoredData {
         authUserId: profile.authUserId ?? null,
       };
     });
+    const needsCategoriesSeed = !Array.isArray(parsed.categories) || parsed.categories.length === 0;
     cachedStore = {
       companies: parsed.companies,
       businessUnits: parsed.businessUnits,
+      categories: needsCategoriesSeed ? structuredClone(CATEGORIES) : parsed.categories!,
       reports: parsed.reports,
       users,
       preferences:
@@ -196,7 +206,9 @@ function loadStore(): StoredData {
         eventCutoff,
       );
     }
-    if (removedLegacyCredentials || needsReportViewBackfill) saveStore(cachedStore);
+    if (removedLegacyCredentials || needsReportViewBackfill || needsCategoriesSeed) {
+      saveStore(cachedStore);
+    }
     return cachedStore;
   }
 
@@ -327,6 +339,7 @@ function buildUserContextPayloadFromData(
   data: {
     companies: Company[];
     businessUnits: BusinessUnit[];
+    categories: Category[];
     reports: Report[];
     users: StoredUser[];
     preferences: UserPreferences | null;
@@ -357,6 +370,7 @@ function buildUserContextPayloadFromData(
     user,
     companies: catalog.companies,
     businessUnits: catalog.businessUnits,
+    categories: data.categories.length ? [...data.categories] : structuredClone(CATEGORIES),
     reports: catalog.reports,
     users,
     preferences: data.preferences ?? getEmptyPreferences(),
@@ -368,6 +382,7 @@ function buildUserContextPayload(store: StoredData, storedUser: StoredUser): Por
     {
       companies: store.companies,
       businessUnits: store.businessUnits,
+      categories: store.categories,
       reports: store.reports,
       users: store.users,
       preferences: store.preferences[storedUser.id] ?? null,
@@ -1116,6 +1131,94 @@ export async function adminAddBusinessUnit(
     saveStore(store!);
   }
   return unit;
+}
+
+const categorySchema = z.object({
+  id: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .regex(/^[a-z0-9-]+$/i, "Category ID may only contain letters, numbers, and hyphens."),
+  name: z.string().trim().min(1, "Category name is required.").max(60),
+});
+
+export async function adminSaveCategory(
+  authHeader: string | undefined,
+  rawCategory: unknown,
+): Promise<Category> {
+  const { store, authUser: caller } = await authenticateUserOnly(authHeader);
+  assertAdmin(caller);
+  const category = categorySchema.parse(rawCategory);
+  const normalizedName = category.name.toLowerCase();
+
+  if (isNeonDbConfigured()) {
+    const existing = await neonLoadCategories();
+    if (existing.some((c) => c.id !== category.id && c.name.toLowerCase() === normalizedName)) {
+      throw new PortalAuthError(
+        "A category with this name already exists.",
+        409,
+        "DUPLICATE_CATEGORY",
+      );
+    }
+    await neonSaveCategory(category);
+  } else {
+    const localStore = store!;
+    if (
+      localStore.categories.some(
+        (c) => c.id !== category.id && c.name.toLowerCase() === normalizedName,
+      )
+    ) {
+      throw new PortalAuthError(
+        "A category with this name already exists.",
+        409,
+        "DUPLICATE_CATEGORY",
+      );
+    }
+    const exists = localStore.categories.some((c) => c.id === category.id);
+    localStore.categories = exists
+      ? localStore.categories.map((c) => (c.id === category.id ? category : c))
+      : [...localStore.categories, category];
+    saveStore(localStore);
+  }
+
+  return category;
+}
+
+export async function adminDeleteCategory(
+  authHeader: string | undefined,
+  categoryId: string,
+): Promise<void> {
+  const { store, authUser: caller } = await authenticateUserOnly(authHeader);
+  assertAdmin(caller);
+  const id = categoryId.trim();
+  if (!id) {
+    throw new PortalAuthError("Category ID is required.", 400, "VALIDATION_ERROR");
+  }
+
+  if (isNeonDbConfigured()) {
+    const reportCount = await neonCountReportsInCategory(id);
+    if (reportCount > 0) {
+      throw new PortalAuthError(
+        `Move or delete the ${reportCount} report${reportCount === 1 ? "" : "s"} in this category before deleting it.`,
+        400,
+        "CATEGORY_IN_USE",
+      );
+    }
+    await neonDeleteCategory(id);
+  } else {
+    const localStore = store!;
+    const reportCount = localStore.reports.filter((r) => r.categoryId === id).length;
+    if (reportCount > 0) {
+      throw new PortalAuthError(
+        `Move or delete the ${reportCount} report${reportCount === 1 ? "" : "s"} in this category before deleting it.`,
+        400,
+        "CATEGORY_IN_USE",
+      );
+    }
+    localStore.categories = localStore.categories.filter((c) => c.id !== id);
+    saveStore(localStore);
+  }
 }
 
 const prefsSchema = z.object({

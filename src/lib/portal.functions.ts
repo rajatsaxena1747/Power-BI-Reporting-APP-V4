@@ -12,6 +12,7 @@ import {
   ROLES,
   REPORT_ACTIVITY_RANGES,
   type BusinessUnit,
+  type Category,
   type Company,
   type PortalContextPayload,
   type PortalUser,
@@ -318,6 +319,42 @@ export const adminAddBusinessUnitFn = createServerFn({ method: "POST" })
       return { ok: true, data: added } as ServerResult<BusinessUnit>;
     } catch (err) {
       return toErrorResult<BusinessUnit>(err);
+    }
+  });
+
+export const adminSaveCategoryFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      id: z
+        .string()
+        .trim()
+        .min(1)
+        .max(64)
+        .regex(/^[a-z0-9-]+$/i, "Category ID may only contain letters, numbers, and hyphens."),
+      name: z.string().trim().min(1).max(60),
+    }),
+  )
+  .handler(async ({ data }) => {
+    try {
+      const authHeader = getRequestHeader("authorization");
+      const { adminSaveCategory } = await import("@/server/portal.server");
+      const saved = await adminSaveCategory(authHeader, data);
+      return { ok: true, data: saved } as ServerResult<Category>;
+    } catch (err) {
+      return toErrorResult<Category>(err);
+    }
+  });
+
+export const adminDeleteCategoryFn = createServerFn({ method: "POST" })
+  .validator(z.object({ categoryId: z.string().trim().min(1) }))
+  .handler(async ({ data }) => {
+    try {
+      const authHeader = getRequestHeader("authorization");
+      const { adminDeleteCategory } = await import("@/server/portal.server");
+      await adminDeleteCategory(authHeader, data.categoryId);
+      return { ok: true, data: true } as ServerResult<boolean>;
+    } catch (err) {
+      return toErrorResult<boolean>(err);
     }
   });
 
