@@ -3,19 +3,23 @@ import {
   ArrowLeft,
   Building2,
   CalendarDays,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Info,
+  Link2,
   Maximize2,
   Minimize2,
   Network,
   PlugZap,
   RefreshCw,
+  SlidersHorizontal,
   Star,
   TriangleAlert,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { usePortal } from "@/components/portal-provider";
 import {
@@ -59,6 +63,8 @@ function ReportViewer() {
   const [reloadKey, setReloadKey] = useState(0);
   const [pbiReady, setPbiReady] = useState(false);
   const [pbiPages, setPbiPages] = useState<PowerBiPageState>({ names: [], activeIndex: 0 });
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [viewLogError, setViewLogError] = useState<string | null>(null);
   const [serverState, setServerState] = useState<{
     checkedId: string;
@@ -134,6 +140,26 @@ function ReportViewer() {
   const toggleFullscreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen();
     else void frameRef.current?.requestFullscreen();
+  };
+
+  useEffect(() => {
+    setFiltersOpen(false);
+  }, [reportId]);
+
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedLink(true);
+      toast.success("Report link copied");
+      window.setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      toast.error("Could not copy link to clipboard.");
+    }
+  };
+
+  const handleToggleFilters = async () => {
+    const next = await pbiRef.current?.toggleFiltersPane();
+    if (typeof next === "boolean") setFiltersOpen(next);
   };
 
   if (verifying) {
@@ -339,22 +365,81 @@ function ReportViewer() {
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-          <div className="hidden items-center rounded-md border sm:flex">
+          <Button
+            variant="outline"
+            size="icon"
+            className="size-9 shrink-0 md:size-8"
+            aria-label="Copy report link"
+            title="Copy report link"
+            onClick={() => void handleCopyLink()}
+          >
+            {copiedLink ? (
+              <Check className="size-4 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <Link2 className="size-4" />
+            )}
+          </Button>
+          {configured ? (
+            <Button
+              variant={filtersOpen ? "secondary" : "outline"}
+              size="sm"
+              className="h-9 shrink-0 whitespace-nowrap md:h-8"
+              disabled={!pbiReady}
+              aria-pressed={filtersOpen}
+              onClick={() => void handleToggleFilters()}
+            >
+              <SlidersHorizontal className="size-4" />
+              <span className="hidden sm:inline">Filters</span>
+            </Button>
+          ) : null}
+          <div className="flex shrink-0 items-center rounded-md border">
             <Button
               variant="ghost"
               size="icon"
-              className="size-8"
+              className="size-9 md:size-8"
               disabled={!canPrevPage}
               aria-label="Previous report page"
               onClick={() => void pbiRef.current?.goToPage(-1)}
             >
               <ChevronLeft className="size-4" />
             </Button>
-            <span className="px-2 text-xs tabular-nums text-muted-foreground">{pageLabel}</span>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-9 gap-1 rounded-none border-x px-2 text-xs tabular-nums text-muted-foreground hover:text-foreground md:h-8"
+                  disabled={!configured || !pbiReady || pbiPages.names.length === 0}
+                  aria-label="Choose report page"
+                >
+                  <span className="max-w-[96px] truncate sm:max-w-[120px]">
+                    {configured && pbiPages.names[pbiPages.activeIndex] ? pageLabel : "Pages"}
+                  </span>
+                  <ChevronDown className="size-3.5 shrink-0 opacity-70" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="center" className="max-h-72 w-56 overflow-y-auto">
+                <DropdownMenuLabel>Report pages</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {pbiPages.names.map((name, idx) => {
+                  const active = idx === pbiPages.activeIndex;
+                  return (
+                    <DropdownMenuItem
+                      key={`${idx}-${name}`}
+                      className="min-h-[38px] md:min-h-[32px]"
+                      onSelect={() => void pbiRef.current?.setPageByIndex(idx)}
+                    >
+                      <span className="truncate">{name}</span>
+                      {active ? <Check className="ml-auto size-4 text-primary" /> : null}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
             <Button
               variant="ghost"
               size="icon"
-              className="size-8"
+              className="size-9 md:size-8"
               disabled={!canNextPage}
               aria-label="Next report page"
               onClick={() => void pbiRef.current?.goToPage(1)}

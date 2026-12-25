@@ -20,6 +20,8 @@ export interface PowerBiPageState {
 export interface PowerBiEmbedHandle {
   refresh: () => Promise<void>;
   goToPage: (direction: -1 | 1) => Promise<void>;
+  setPageByIndex: (index: number) => Promise<void>;
+  toggleFiltersPane: () => Promise<boolean>;
 }
 
 interface PowerBiEmbedProps {
@@ -47,6 +49,7 @@ export const PowerBiEmbed = forwardRef<PowerBiEmbedHandle, PowerBiEmbedProps>(fu
   const reportInstanceRef = useRef<PowerBiReport | null>(null);
   const pagesRef = useRef<Page[]>([]);
   const activeIndexRef = useRef(0);
+  const filtersVisibleRef = useRef(false);
   const refreshTimerRef = useRef<number | null>(null);
 
   const [status, setStatus] = useState<"loading" | "ready" | "unconfigured" | "error">("loading");
@@ -118,12 +121,45 @@ export const PowerBiEmbed = forwardRef<PowerBiEmbedHandle, PowerBiEmbedProps>(fu
           // Ignore transient page switch errors from the iframe.
         }
       },
+      async setPageByIndex(index: number) {
+        const instance = reportInstanceRef.current;
+        const pages = pagesRef.current;
+        const target = pages[index];
+        if (!instance || !target || index === activeIndexRef.current) return;
+        try {
+          await instance.setPage(target.name);
+          activeIndexRef.current = index;
+          onPagesChange?.({
+            names: pages.map((page) => page.displayName || page.name),
+            activeIndex: index,
+          });
+        } catch {
+          // Ignore transient page switch errors from the iframe.
+        }
+      },
+      async toggleFiltersPane() {
+        const instance = reportInstanceRef.current;
+        if (!instance) return filtersVisibleRef.current;
+        const next = !filtersVisibleRef.current;
+        try {
+          await instance.updateSettings({
+            panes: {
+              filters: { visible: next, expanded: next },
+            },
+          });
+          filtersVisibleRef.current = next;
+        } catch {
+          // Ignore transient settings errors from the iframe.
+        }
+        return filtersVisibleRef.current;
+      },
     }),
     [onPagesChange],
   );
 
   useEffect(() => {
     let cancelled = false;
+    filtersVisibleRef.current = false;
     onReadyChange?.(false);
     onPagesChange?.({ names: [], activeIndex: 0 });
     setStatus("loading");
